@@ -13,6 +13,7 @@ use App\Models\ProcessingDispatch;
 use App\Models\ProcessingFabricFlow;
 use App\Models\ProcessingReceipt;
 use App\Models\ProcessingService;
+use App\Models\ProductVariant;
 use App\Models\PurchaseInvoice;
 use App\Models\StockCostLayer;
 use App\Models\StockMovement;
@@ -24,6 +25,7 @@ use App\Models\VendorServiceRate;
 use App\Models\Warehouse;
 use App\Models\WarehouseLocation;
 use App\Modules\Inventory\Services\StockLedger;
+use App\Modules\Inventory\Services\PhysicalSuitStock;
 use App\Modules\Processing\Services\FabricFlowService;
 use Database\Seeders\SalesSetupSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -222,6 +224,101 @@ class ProcessingFabricFlowTest extends TestCase
         $this->assertSame('40.000000', $this->processing->outstanding($receipt->dispatchLine));
     }
 
+    public function test_complete_suit_return_stays_in_sets_until_later_finished_stock_posting(): void
+    {
+        $service = app(FabricFlowService::class);
+        $out = $service->execute($this->admin->id, $this->outData());
+        $inUrl = route('processing.fabric.in', ['line' => $this->inData($out)['processing_dispatch_line_id']]);
+        $this->get($inUrl)->assertOk()
+            ->assertSee('SUIT / complete suit')
+            ->assertDontSee('value="SUIT" disabled', false)
+            ->assertDontSee('name="product_variant_id"', false);
+        $this->assertSame(0, ProductVariant::count());
+
+        $input = array_replace($this->inData($out), [
+            'return_unit_code' => 'SUIT',
+            'output_quantity' => '24',
+            'output_source_equivalent_quantity' => '54',
+            'loss_quantity' => '6',
+        ]);
+        $response = $this->post(route('processing.fabric.store'), $input)->assertSessionHasNoErrors();
+        $flow = ProcessingFabricFlow::where('request_key', $input['request_key'])->firstOrFail();
+        $response->assertRedirect(route('processing.show', $flow->document_id));
+        $this->assertSame('posted', $flow->status);
+        $receipt = ProcessingReceipt::findOrFail($flow->document_id)->lines->firstOrFail();
+        $this->assertSame('60.000000', $receipt->accepted_service_quantity);
+        $this->assertSame('120.0000', $receipt->service_accrual_pkr);
+        $this->assertSame('SET', $receipt->output->lot->item->baseUnit->code);
+        $this->assertSame('24.000000', app(StockLedger::class)->onHand($receipt->output_stock_position_id));
+        $this->assertNull($flow->onward_document_id);
+        $this->assertDatabaseCount('manufacturing_batches', 0);
+        $this->assertSame(0, ProductVariant::count());
+        $this->assertSame($flow->id, $service->execute($this->admin->id, $input)->id);
+        $this->assertSame('24.000000', app(StockLedger::class)->onHand($receipt->output_stock_position_id));
+        $this->get(route('physical-stock.create'))->assertOk()
+            ->assertViewHas('materials', fn ($materials) => $materials->contains('id', $receipt->output_stock_position_id));
+
+        $variant = ProductVariant::factory()->create();
+        $report = app(PhysicalSuitStock::class)->confirm($this->admin->id, [
+            'request_key' => (string) Str::uuid(),
+            'source' => 'made',
+            'document_date' => $this->date,
+            'product_variant_id' => $variant->id,
+            'quantity' => '24',
+            'warehouse_location_id' => $this->source->id,
+            'batch_number' => 'AFTER-FABRIC-IN-SUITS',
+            'quality_status' => 'released',
+            'remarks' => 'Add the inspected suit sets to a finished article.',
+            'materials' => [['stock_position_id' => $receipt->output_stock_position_id, 'quantity' => '24']],
+        ]);
+        $lot = \App\Models\StockLot::where('origin_document_id', $report->id)->firstOrFail();
+        $this->assertSame($variant->item_id, $lot->item_id);
+        $position = \App\Models\StockPosition::where('stock_lot_id', $lot->id)->firstOrFail();
+        $this->assertSame('24.000000', app(StockLedger::class)->onHand($position->id));
+        $this->assertSame('720.0000', (string) InventoryValueEntry::where('document_id', $report->id)
+            ->whereIn('stock_cost_layer_id', StockCostLayer::where('stock_position_id', $position->id)->select('id'))
+            ->sum('amount_pkr'));
+        $this->assertSame('0.000000', app(StockLedger::class)->onHand($receipt->output_stock_position_id));
+    }
+
+    public function test_actual_loss_exceeds_old_allowance_and_dyeing_bills_before_shrinkage(): void
+    {
+        $service = app(FabricFlowService::class);
+        $out = $service->execute($this->admin->id, $this->outData());
+        $flow = $service->execute($this->admin->id, array_replace($this->inData($out), [
+            'source_quantity' => '100',
+            'output_quantity' => '85',
+            'loss_quantity' => '15',
+        ]));
+        $line = ProcessingReceipt::findOrFail($flow->document_id)->lines->firstOrFail();
+
+        $this->assertSame('85.000000', $line->output_quantity);
+        $this->assertSame('15.000000', $line->normal_loss_quantity);
+        $this->assertSame('0.000000', $line->abnormal_loss_quantity);
+        $this->assertSame('100.000000', $line->accepted_service_quantity);
+        $this->assertSame('200.0000', $line->service_accrual_pkr);
+
+        foreach ([['+15', '115.0000'], ['-25', '75.0000']] as [$adjustment, $payable]) {
+            $bill = $this->processingDraft('bill', [
+                'vendor_party_role_id' => $this->vendor->id,
+                'supplier_invoice_number' => 'ADJUST-'.Str::random(8),
+                'supplier_invoice_date' => $this->date,
+                'due_on' => $this->date,
+                'bill_adjustment_pkr' => $adjustment,
+                'lines' => [['processing_receipt_line_id' => $line->id, 'quantity' => '50']],
+            ]);
+            $key = (string) Str::uuid();
+            $posted = $this->processingPost($bill, $key);
+            $header = \App\Models\PurchaseInvoice::findOrFail($posted->id);
+            $this->assertSame('100.0000', $header->lines->firstOrFail()->net_amount);
+            $this->assertSame($payable, $header->gross_amount);
+            $this->assertSame($posted->id, $this->processing->post($this->admin->id, $bill->id, $key, 0)->id);
+            $this->assertDatabaseHas('party_open_items', ['original_amount' => $payable]);
+        }
+        $this->assertSame('200.0000', (string) DB::table('purchase_invoice_processing_matches')->sum('accrued_value_relieved'));
+        $this->assertSame(2, DB::table('party_open_items')->count());
+    }
+
     public function test_converted_receipt_reconciles_losses_and_actual_meter_billing(): void
     {
         $service = app(FabricFlowService::class);
@@ -396,7 +493,7 @@ class ProcessingFabricFlowTest extends TestCase
         foreach (['processing.fabric.out', 'processing.fabric.in'] as $route) {
             $this->get(route($route))->assertOk();
         }
-        $this->get(route('processing.overview'))->assertRedirect(route('processing.jobs.index'));
+        $this->get(route('processing.overview'))->assertRedirect(route('processing.custody'));
         $this->browserFixture('out', $this->get(route('processing.fabric.out'))->assertOk());
         $this->get(route('processing.fabric.draft', $flow))->assertOk()->assertSee('Saved entry');
         $this->assertSame('posted', $s->execute($this->admin->id, array_replace($d, ['intent' => 'confirm']))->status);

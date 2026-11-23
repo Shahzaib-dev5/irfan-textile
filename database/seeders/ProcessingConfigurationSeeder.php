@@ -11,6 +11,7 @@ class ProcessingConfigurationSeeder extends Seeder
 {
     public function run(): void
     {
+        $this->call(ProcessingBillAdjustmentSeeder::class);
         foreach (['processing_job' => ['Processing job', 'PJOB'], 'processing_dispatch' => ['Processing dispatch challan', 'PDC'], 'processing_receipt' => ['Processing receipt / return', 'PRC'], 'processing_bill' => ['Contractor bill', 'PCB']] as $code => $row) {
             DocumentType::firstOrCreate(['code' => $code], ['name' => $row[0], 'module_code' => 'processing', 'prefix' => $row[1]]);
         }

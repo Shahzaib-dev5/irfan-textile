@@ -52,8 +52,8 @@ introduced by this interface follow-up.
    Pending/held stock remains subject to Inventory quality/picking controls.
    For an unplanned purchase, use **Receive without order** on Goods receipts:
    select the supplier and warehouse, capture item/unit/quantities, actual cost
-   per base unit, lot/roll and location, and provide the required reason. The
-   reason is recorded in document audit history. Posting creates the same stock
+   per base unit, lot/roll and location. An optional reason can be recorded in
+   document audit history. Posting creates the same stock
    and GRNI effects. The later supplier bill must match this recorded cost.
 5. Receive partially across multiple GRNs. The posted accepted quantity plus the
    current document cannot exceed the approved order. **Tolerance is zero**;

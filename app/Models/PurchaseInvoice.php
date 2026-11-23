@@ -30,4 +30,11 @@ class PurchaseInvoice extends InventoryDocumentPart
     {
         return $this->hasMany(PurchaseInvoiceLine::class, 'document_id', 'document_id')->orderBy('line_no');
     }
+
+    public function processingBillAdjustment(): string
+    {
+        $subtotal = $this->lines->reduce(fn (string $sum, PurchaseInvoiceLine $line) => bcadd($sum, $line->net_amount, 4), '0');
+
+        return bcsub($this->gross_amount, $subtotal, 4);
+    }
 }

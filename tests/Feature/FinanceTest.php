@@ -9,6 +9,7 @@ use App\Models\Document;
 use App\Models\JournalLine;
 use App\Models\LedgerAccount;
 use App\Models\PartyOpenItem;
+use App\Models\Permission;
 use App\Models\Payment;
 use App\Models\PurchaseInvoiceLine;
 use App\Models\PurchaseInvoiceReceiptMatch;
@@ -32,7 +33,7 @@ class FinanceTest extends TestCase
 {
     public function test_company_expense_creates_gl_and_posts_balanced_cash_journal_once(): void
     {
-        $this->get(route('finance.expenses.create'))->assertOk()->assertSee('Company expense');
+        $this->get(route('finance.expenses.create'))->assertOk()->assertSee('Company expense voucher');
         $input = [
             'idempotency_key' => (string) Str::uuid(), 'document_date' => $this->date,
             'bank_account_id' => $this->bank->id, 'new_expense_code' => '5300',
@@ -52,6 +53,24 @@ class FinanceTest extends TestCase
         $this->assertSame($count + 2, JournalLine::count());
     }
 
+    public function test_finance_groups_voucher_links_for_users_with_post_access(): void
+    {
+        $response = $this->get(route('finance.create', ['kind' => 'payment']))->assertOk();
+        $response->assertSee('aria-controls="finance-voucher-menu"', false);
+        $this->assertSame(1, preg_match('/id="finance-voucher-menu"[^>]*>(.*?)<\/div>/s', $response->getContent(), $menu));
+        $this->assertMatchesRegularExpression('/Company expense voucher.*Cash payable voucher.*Cash receipt voucher/s', $menu[1]);
+        $paymentUrl = preg_quote(route('finance.create', ['kind' => 'payment']), '~');
+        $this->assertMatchesRegularExpression('~href="'.$paymentUrl.'"\s+aria-current="page"~', $menu[1]);
+
+        $role = AccessRole::create(['code' => 'finance-menu-viewer', 'name' => 'Finance menu viewer']);
+        $role->permissions()->attach(Permission::where('code', 'accounting.finance.view')->value('id'));
+        $viewer = User::factory()->create();
+        $viewer->accessRoles()->attach($role->id, ['assigned_by' => $this->admin->id]);
+        $this->actingAs($viewer)->get(route('finance.index'))->assertOk()
+            ->assertDontSee('finance-voucher-menu')->assertDontSee('finance-sidebar-voucher-links')
+            ->assertSee('General ledger statement');
+    }
+
     public function test_guided_party_forms_show_existing_advance_and_keep_advanced_form_available(): void
     {
         $bill = $this->billItem();
@@ -67,6 +86,36 @@ class FinanceTest extends TestCase
             $this->assertTrue($items->contains(fn ($i) => $i['role'] === (string) $this->supplier->id && $i['debit'] && $i['amount'] === '300.0000'));
         }
         $this->get('/accounting/finance/create?kind=settlement&advanced=1')->assertOk()->assertSee('Debit open item');
+    }
+
+    public function test_finance_textile_bill_menu_links_to_existing_bill_screens(): void
+    {
+        $response = $this->get(route('finance.index'))->assertOk();
+        $this->assertSame(1, preg_match('/id="finance-textile-bill-menu"[^>]*>(.*?)<\/div>/s', $response->getContent(), $menu));
+        $this->assertStringContainsString('href="'.route('purchasing.bills.index').'"', $menu[1]);
+        $this->assertStringContainsString('href="'.route('processing.bills.index').'"', $menu[1]);
+        $this->get(route('purchasing.bills.index'))->assertOk()->assertSee('Supplier bills');
+        $this->get(route('processing.bills.index'))->assertOk()->assertSee('Contractor bills');
+        foreach ([
+            ['purchasing.orders.index', 'purchasing', 'Purchasing', 'purchasing.bills.index'],
+            ['processing.custody', 'processing', 'Processing', 'processing.bills.index'],
+        ] as [$page, $sidebar, $module, $bills]) {
+            $html = $this->get(route($page))->assertOk()->getContent();
+            $this->assertSame(1, preg_match('~<nav aria-label="'.$module.' sections"[^>]*>(.*?)</nav>~s', $html, $tabs));
+            $this->assertSame(1, preg_match('~id="'.$sidebar.'-sidebar-links"[^>]*>(.*?)</div>~s', $html, $side));
+            $this->assertStringNotContainsString(route($bills), $tabs[1]);
+            $this->assertStringNotContainsString(route($bills), $side[1]);
+        }
+
+        $role = AccessRole::create(['code' => 'finance-textile-supplier-viewer', 'name' => 'Finance supplier bill viewer']);
+        $role->permissions()->attach(Permission::whereIn('code', ['accounting.finance.view', 'purchasing.documents.view'])->pluck('id'));
+        $viewer = User::factory()->create();
+        $viewer->accessRoles()->attach($role->id, ['assigned_by' => $this->admin->id]);
+        $response = $this->actingAs($viewer)->get(route('finance.index'))->assertOk();
+        $this->assertSame(1, preg_match('/id="finance-textile-bill-menu"[^>]*>(.*?)<\/div>/s', $response->getContent(), $menu));
+        $this->assertStringContainsString('Supplier bill', $menu[1]);
+        $this->assertStringNotContainsString('Vendor bill', $menu[1]);
+        $this->get(route('processing.bills.index'))->assertForbidden();
     }
 
     public function test_zero_activity_statement_reconciles_without_invented_transactions(): void

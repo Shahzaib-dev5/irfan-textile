@@ -1,5 +1,9 @@
 # Guided Textile master data workspace
 
+Service types opens from **Textile > Textile settings** for users with access
+to Textile and Processing documents. Service type maintenance uses the existing
+Processing routes and permissions.
+
 ## Fabric conversion and actual receipt rates (2026-11-18)
 
 Fabric Out supports atomic warehouse M-to-PCS cutting and optional pending rates.

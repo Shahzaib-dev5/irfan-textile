@@ -9,6 +9,7 @@ use App\Models\ProcessingFabricFlow;
 use App\Models\ProcessingJob;
 use App\Models\ProcessingReceipt;
 use App\Models\StockPosition;
+use App\Models\Unit;
 use App\Models\VendorService;
 use App\Models\WarehouseLocation;
 use App\Modules\Core\Services\AuditLogger;
@@ -197,10 +198,20 @@ class FabricFlowService
         }
         $d = array_replace($specs, $d);
         $transfer = $d['destination'] === 'vendor';
+        $completeSuits = ($d['return_unit_code'] ?? null) === 'SUIT';
+        if ($completeSuits) {
+            if ($transfer || $d['disposition'] !== 'accepted' || $line->step->inputItem->baseUnit->code !== 'M' || $line->step->outputItem->baseUnit->code !== 'M') {
+                Guard::fail('SUIT requires an accepted meter-based return to our warehouse.');
+            }
+            validator($d, [
+                'output_quantity' => 'required|integer|min:1|max:999999999',
+                'output_source_equivalent_quantity' => 'required|decimal:0,6|gt:0',
+            ])->validate();
+        }
         if ($transfer && (int) $d['next_vendor_party_role_id'] === $line->dispatch->vendor_party_role_id) {
             Guard::fail('Select a different vendor for the next service.');
         }
-        if (str_contains(strtolower($line->step->service->code), 'embroidery') && $d['disposition'] === 'accepted' && (empty($d['component_count']) || empty($d['component_type']))) {
+        if (! $completeSuits && str_contains(strtolower($line->step->service->code), 'embroidery') && $d['disposition'] === 'accepted' && (empty($d['component_count']) || empty($d['component_type']))) {
             Guard::fail('Record the actual returned component type and count for this laat.');
         }
         if (($d['return_unit_code'] ?? '') === 'PCS' && $line->step->inputItem->baseUnit->code === 'M') {
@@ -217,6 +228,24 @@ class FabricFlowService
             'receiving_location_id' => $transfer ? $line->contractor->warehouse_location_id : ($d['receiving_location_id'] ?? 0),
             'quality_status' => $d['quality_status'] ?? 'pending', 'lot_number' => 'FI-'.str_replace('-', '', $d['request_key']), 'roll_number' => $d['roll_number'] ?? null,
         ]]];
+        if (array_key_exists('loss_quantity', $d)) {
+            $receiptInput['lines'][0]['loss_quantity'] = $d['loss_quantity'];
+            unset($receiptInput['lines'][0]['normal_loss_quantity'], $receiptInput['lines'][0]['abnormal_loss_quantity']);
+        }
+        if ($completeSuits) {
+            // Count complete returns as component sets until a finished article is chosen in Production.
+            $receiptInput['lines'][0]['return_unit_code'] = 'SET';
+            $receiptInput['lines'][0]['complete_suit_bundle'] = true;
+            $receiptInput['lines'][0]['loss_quantity'] = $d['loss_quantity'] ?? '0';
+            $billingUnit = isset($d['actual_unit_rate_pkr']) ? Unit::findOrFail($d['actual_billing_unit_id']) : $line->step->billingUnit;
+            if ($billingUnit->code === 'SUIT') {
+                if (isset($d['accepted_service_quantity']) && bccomp(D::input($d['accepted_service_quantity']), $d['output_quantity'], 6) !== 0) {
+                    Guard::fail('Billing per suit must match the complete suits received.');
+                }
+                $receiptInput['lines'][0]['accepted_service_quantity'] = $d['output_quantity'];
+            }
+            $receiptInput['remarks'] = mb_substr($summary.$d['output_quantity'].' complete suit sets (front, back, dupatta and bazu); '.$d['output_source_equivalent_quantity'].' M retained. '.($d['remarks'] ?? ''), 0, 1000);
+        }
         if (! $transfer) {
             return [$this->processing->confirm($actor, $receiptInput), null];
         }

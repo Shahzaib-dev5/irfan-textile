@@ -88,3 +88,38 @@ concurrent-worker and full-suite checks have not been performed.
 
 Suggested commit: `feat(processing): convert fabric to pieces and price actual receipts`.
 Ready for operator review after the recorded checks; Phase 12 boundary retained.
+
+## Fabric In loss and vendor bill adjustments
+
+Fabric In records one measured loss quantity in the issued stock unit. Returned
+quantity in source units plus loss must equal the quantity being closed. An
+accepted dyeing receipt billed in meters charges for the meters being closed
+before shrinkage. Its inventory receives only the physically returned quantity.
+The simplified receipt absorbs material loss in the returned fabric's cost.
+Advanced receipts retain historical normal/abnormal loss rules.
+
+Vendor bills accept an optional signed PKR adjustment to the matched service
+subtotal. The original receipt accrual is cleared in full for the quantities
+matched, the adjustment goes to Processing bill adjustments, and the resulting
+positive total becomes the supplier payable. The signed amount is captured in
+the bill creation audit and displayed on the bill and PDF. Enter the commercial
+reason in the bill notes. Receipt costs and quantities are preserved.
+
+Existing installations require the idempotent configuration command
+`php artisan db:seed --class=ProcessingBillAdjustmentSeeder` before posting
+adjusted bills. Fresh installs provision the account with Processing setup.
+There are no new tables, migrations or routes.
+
+## Complete suit returns
+
+For an accepted meter-based return to the company warehouse, select **SUIT /
+complete suit**, enter the whole suit count, retained meters and measured loss.
+One suit set includes front, back, dupatta and bazu. Fabric In stores the returned
+sets as processed material in the stock unit SET, with their fabric FIFO value
+and accrued processing charge. A finished article is chosen later.
+
+Once the sets are released, use **Ready Suit Stock > Add ready suits** and consume
+the received set lot as actual material. The existing Production conversion
+transfers that lot's value into the finished SUIT stock. Existing historical
+Fabric In receipts with linked Production reports retain their links.
+Existing documents, measurement mappings and lot tables support the flow.

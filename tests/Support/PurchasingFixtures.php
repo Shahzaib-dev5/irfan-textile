@@ -44,7 +44,7 @@ trait PurchasingFixtures
     protected function goods(Document $order, string $accepted = '100', string $rejected = '0', bool $post = true, array $overrides = []): Document
     {
         $po = PurchaseOrder::findOrFail($order->id);
-        $data = ['kind' => 'receipt', 'idempotency_key' => (string) Str::uuid(), 'document_date' => $this->date, 'supplier_party_role_id' => $this->supplier->id, 'warehouse_id' => $this->source->warehouse_id, 'supplier_challan_number' => 'DC-'.Str::random(8), 'lines' => [array_replace(['purchase_order_line_id' => $po->lines->first()->id, 'warehouse_location_id' => $this->source->id, 'accepted_quantity' => $accepted, 'rejected_quantity' => $rejected, 'lot_number' => 'GR-'.Str::random(10), 'quality_status' => 'released', 'inspection_notes' => 'Inspection completed; rejected fabric remains supplier owned.'], $overrides)]];
+        $data = ['kind' => 'receipt', 'idempotency_key' => (string) Str::uuid(), 'document_date' => $this->date, 'supplier_party_role_id' => $this->supplier->id, 'warehouse_id' => $this->source->warehouse_id, 'supplier_challan_number' => 'DC-'.Str::random(8), 'lines' => [array_replace(['purchase_order_line_id' => $po->lines->first()->id, 'warehouse_location_id' => $this->source->id, 'accepted_quantity' => $accepted, 'rejected_quantity' => $rejected, 'lot_number' => 'GR-'.Str::random(10), 'quality_status' => 'released', 'inspection_notes' => 'Inspection completed; rejected fabric remains supplier owned.', 'unit_cost' => '10'], $overrides)]];
         $doc = $this->purchasing->save($this->admin->id, $data);
 
         return $post ? $this->purchasePost($doc) : $doc;

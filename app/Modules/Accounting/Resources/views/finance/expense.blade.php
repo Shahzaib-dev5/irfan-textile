@@ -1,8 +1,8 @@
 @extends('module.core::layouts.app')
-@section('title', 'Company expense')
+@section('title', 'Company expense voucher')
 @section('content')
 <div class="finance mx-auto max-w-3xl">
-    <h1 class="text-2xl font-semibold">Company expense</h1>
+    <h1 class="text-2xl font-semibold">Company expense voucher</h1>
     <p class="mt-2 text-sm text-slate-600">Record tea, meals, internet or other company running costs paid from cash or bank.</p>
     @if($errors->any())
         <div role="alert" class="mt-4 rounded-lg border border-red-300 bg-red-50 p-4 text-sm">
@@ -37,7 +37,7 @@
             <label class="md:col-span-2">What was paid for?<textarea name="description" required minlength="5" maxlength="500">{{ old('description') }}</textarea></label>
         </section>
         <p class="text-sm text-slate-600">The selected expense account is debited. The selected cashbox or bank account is credited.</p>
-        <button class="rounded-lg bg-brand px-5 py-3 text-sm text-white">Confirm expense</button>
+        <button class="rounded-lg bg-brand px-5 py-3 text-sm text-white">Confirm expense voucher</button>
     </form>
 </div>
 @endsection

@@ -1,5 +1,7 @@
 # Phase 8 follow-up: guided Processing workspace
 
+Open **Reports & payables** in the Processing tabs or sidebar to reach reports and payable sources.
+
 ## Processing follow-up ? 2026-10-27
 
 The authorized [Fabric Out / Fabric In workflow](PROCESSING_FABRIC_FLOW.md) adds automatic

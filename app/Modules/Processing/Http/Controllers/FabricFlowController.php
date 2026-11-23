@@ -43,7 +43,7 @@ class FabricFlowController extends Controller
         $vendors = $capabilities->map(fn ($c) => $c->vendor->role)->unique('id');
         $locations = WarehouseLocation::with('warehouse')->where('is_active', true)->whereHas('warehouse', fn ($q) => $q->where('is_active', true))->get();
         $stock = StockPosition::with('lot.item.baseUnit', 'roll', 'location.warehouse', 'balance')->whereHas('balance', fn ($q) => $q->whereRaw('on_hand_quantity > reserved_quantity'))->whereHas('location', fn ($q) => $q->where('location_type', 'internal')->where('is_active', true))->whereHas('lot', fn ($q) => $q->where('quality_status', 'released')->whereHas('item', fn ($q) => $q->whereIn('item_type', ['grey_fabric', 'processed_fabric'])->where('is_active', true)))->get();
-        $dispatchLines = ProcessingDispatchLine::with('dispatch.document', 'dispatch.vendor.role.party', 'step.service', 'step.inputItem.baseUnit', 'step.outputItem', 'step.billingUnit')->whereHas('dispatch.document', fn ($q) => $q->where('status', 'posted'))->latest('id')->get()->filter(fn ($line) => bccomp($processing->outstanding($line), '0', 6) > 0);
+        $dispatchLines = ProcessingDispatchLine::with('dispatch.document', 'dispatch.job', 'dispatch.vendor.role.party', 'step.service', 'step.inputItem.baseUnit', 'step.outputItem.baseUnit', 'step.billingUnit')->whereHas('dispatch.document', fn ($q) => $q->where('status', 'posted'))->latest('id')->get()->filter(fn ($line) => bccomp($processing->outstanding($line), '0', 6) > 0);
         $selectedId = old('processing_dispatch_line_id', $values['processing_dispatch_line_id'] ?? $f['line'] ?? null);
         if (! $selectedId && ! empty($f['dispatch'])) {
             $selectedId = $dispatchLines->firstWhere('document_id', (int) $f['dispatch'])?->id;
@@ -60,16 +60,24 @@ class FabricFlowController extends Controller
         }
 
         $billingUnits = Unit::where('is_active', true)->whereIn('code', ['M', 'PCS', 'SUIT', 'SET', 'THAAN'])->get();
+        $canReturnSuitSets = $kind === 'in' && $selectedLine
+            && $selectedLine->step->inputItem->baseUnit->code === 'M' && $selectedLine->step->outputItem->baseUnit->code === 'M';
 
-        return view('module.processing::fabric-form', compact('kind', 'flow', 'values', 'capabilities', 'vendors', 'locations', 'stock', 'dispatchLines', 'selectedLine', 'processing', 'billingUnits'));
+        return view('module.processing::fabric-form', compact('kind', 'flow', 'values', 'capabilities', 'vendors', 'locations', 'stock', 'dispatchLines', 'selectedLine', 'processing', 'billingUnits', 'canReturnSuitSets'));
     }
 
     public function store(FabricFlowRequest $request, FabricFlowService $service)
     {
         $flow = $service->execute($request->user()->id, $request->validated());
 
+        $status = match (true) {
+            ($flow->details['return_unit_code'] ?? null) === 'SUIT' => 'Fabric In confirmed. Returned suit sets are in stock.',
+            (bool) $flow->onward_document_id => 'Processing received and handed directly to the next vendor.',
+            default => 'Fabric '.$flow->kind.' confirmed.',
+        };
+
         return $flow->status === 'posted'
-            ? redirect()->route('processing.show', $flow->document_id)->with('status', $flow->onward_document_id ? 'Processing received and handed directly to the next vendor.' : 'Fabric '.$flow->kind.' confirmed.')
+            ? redirect()->route('processing.show', $flow->document_id)->with('status', $status)
             : redirect()->route('processing.fabric.draft', $flow)->with('status', 'Saved for later. Review and Confirm when ready.');
     }
 }

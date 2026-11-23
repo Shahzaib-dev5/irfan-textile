@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\AccessRole;
+use App\Models\AuditEvent;
 use App\Models\Document;
 use App\Models\GoodsReceipt;
+use App\Models\Item;
 use App\Models\Permission;
 use App\Models\PurchaseOrder;
 use App\Models\StockMovement;
@@ -44,6 +46,23 @@ class PurchasingWorkspaceTest extends TestCase
             mkdir($directory, 0777, true);
         }
         file_put_contents($directory.'/'.$name.'.html', $response->getContent());
+    }
+
+    public function test_processing_and_purchasing_group_report_links_in_their_navigation(): void
+    {
+        foreach ([
+            ['processing', 'Reports & payables', 'processing.reports', 'processing.payables'],
+            ['purchasing', 'Payables & history', 'purchasing.history', 'purchasing.payables'],
+        ] as [$module, $title, $report, $payables]) {
+            $response = $this->get(route($report))->assertOk()->assertSee($title);
+            $html = $response->getContent();
+            foreach ([$module.'-report-menu', $module.'-sidebar-report-links'] as $id) {
+                $this->assertSame(1, preg_match('~id="'.$id.'"[^>]*>(.*?)</div>~s', $html, $menu));
+                $this->assertMatchesRegularExpression('~href="'.preg_quote(route($report), '~').'"\s+aria-current="page"~', $menu[1]);
+                $this->assertStringContainsString('href="'.route($payables).'"', $menu[1]);
+            }
+            $this->get(route($payables))->assertOk();
+        }
     }
 
     public function test_separate_pages_and_legacy_archive_preserve_type_and_detail_scope(): void
@@ -154,6 +173,106 @@ class PurchasingWorkspaceTest extends TestCase
         $this->post(route('purchasing.action', [$order, 'post']), ['lock_version' => 2, 'request_key' => (string) Str::uuid()])->assertSessionHasNoErrors()->assertRedirect(route('purchasing.orders.show', $order));
         $this->assertSame('posted', $order->fresh()->status);
         $this->assertSame(0, StockMovement::count());
+    }
+
+    public function test_purchase_order_is_quantity_only_and_optional_header_fields_stay_optional(): void
+    {
+        $document = $this->purchasing->save($this->admin->id, [
+            'kind' => 'order',
+            'document_date' => $this->date,
+            'idempotency_key' => (string) Str::uuid(),
+            'supplier_party_role_id' => $this->supplier->id,
+            'warehouse_id' => $this->source->warehouse_id,
+            'lines' => [[
+                'item_id' => $this->item->id,
+                'unit_id' => $this->item->base_unit_id,
+                'quantity' => '25',
+            ]],
+        ]);
+
+        $order = PurchaseOrder::findOrFail($document->id);
+        $this->assertNull($order->supplier_reference);
+        $this->assertNull($order->notes);
+        $this->assertSame('0.00000000', $order->lines->first()->unit_price);
+        $this->assertSame('0.0000', $order->lines->first()->discount_amount);
+        $this->get(route('purchasing.orders.edit', $document))->assertOk()->assertDontSee('PKR per order unit')->assertDontSee('Line discount PKR');
+    }
+
+    public function test_catalog_manager_can_quick_create_stock_items_from_orders_and_direct_receipts(): void
+    {
+        $sku = 'PO-QUICK-'.Str::upper(Str::random(8));
+        $response = $this->postJson(route('purchasing.items.quick-store'), [
+            'sku' => $sku,
+            'name' => 'Quick purchase lawn',
+            'item_type' => 'grey_fabric',
+            'category_id' => $this->item->category_id,
+            'base_unit_id' => $this->item->base_unit_id,
+            'track_rolls' => true,
+            'fabric' => ['composition' => '100% cotton'],
+        ]);
+
+        $item = Item::where('sku', $sku)->firstOrFail();
+        $response->assertCreated()->assertJsonPath('item.id', $item->id)->assertJsonPath('item.base_unit_id', $item->base_unit_id);
+        $this->assertTrue($item->is_stocked);
+        $this->assertDatabaseMissing('stock_lots', ['item_id' => $item->id]);
+        $this->get(route('purchasing.orders.create'))->assertOk()->assertSee('+ Add new textile item');
+        $this->get(route('purchasing.receipts.create', [
+            'direct' => 1, 'supplier' => $this->supplier->id, 'warehouse' => $this->source->warehouse_id,
+        ]))->assertOk()->assertSee('+ Add new textile item')->assertSee('Received unit')->assertSee($sku);
+        $this->get(route('purchasing.receipts.create', ['order' => $this->order()->id]))
+            ->assertOk()->assertDontSee('+ Add new textile item');
+    }
+
+    public function test_purchase_operator_without_catalog_permission_cannot_quick_create_items(): void
+    {
+        $operator = $this->limitedUser(['purchasing.documents.view', 'purchasing.documents.manage']);
+        $this->actingAs($operator)->postJson(route('purchasing.items.quick-store'), [])->assertForbidden();
+        $this->get(route('purchasing.receipts.create', [
+            'direct' => 1, 'supplier' => $this->supplier->id, 'warehouse' => $this->source->warehouse_id,
+        ]))->assertOk()->assertSee('Received unit')->assertDontSee('+ Add new textile item');
+    }
+
+    public function test_direct_receipt_can_be_confirmed_without_a_reason(): void
+    {
+        $data = [
+            'kind' => 'receipt',
+            'intent' => 'confirm',
+            'direct_receipt' => '1',
+            'idempotency_key' => (string) Str::uuid(),
+            'document_date' => $this->date,
+            'supplier_party_role_id' => $this->supplier->id,
+            'warehouse_id' => $this->source->warehouse_id,
+            'lines' => [[
+                'item_id' => $this->item->id,
+                'unit_id' => $this->item->base_unit_id,
+                'warehouse_location_id' => $this->source->id,
+                'lot_number' => 'DIRECT-OPTIONAL-REASON',
+                'accepted_quantity' => '10',
+                'unit_cost' => '25',
+                'quality_status' => 'released',
+            ]],
+        ];
+        $response = $this->post(route('purchasing.receipts.store'), $data)->assertSessionHasNoErrors();
+        $receipt = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
+        $response->assertRedirect(route('purchasing.receipts.show', $receipt));
+        $this->assertSame('posted', $receipt->status);
+        $this->assertDatabaseMissing('audit_events', ['document_id' => $receipt->id, 'action' => 'purchase_direct_receipt_reason']);
+
+        $data['intent'] = 'save';
+        $data['idempotency_key'] = (string) Str::uuid();
+        $data['lines'][0]['lot_number'] = 'DIRECT-CLEARABLE-REASON';
+        $data['direct_receipt_reason'] = 'Supplier delivered at short notice.';
+        $this->post(route('purchasing.receipts.store'), $data)->assertSessionHasNoErrors();
+        $draft = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
+        $reasonEvents = AuditEvent::where('document_id', $draft->id)->where('action', 'purchase_direct_receipt_reason');
+        $this->assertSame($data['direct_receipt_reason'], $reasonEvents->firstOrFail()->after_json['reason']);
+        $this->get(route('purchasing.receipts.edit', $draft))->assertOk()->assertViewHas('directReceiptReason', $data['direct_receipt_reason']);
+
+        $data['lock_version'] = $draft->lock_version;
+        $data['direct_receipt_reason'] = '';
+        $this->put(route('purchasing.receipts.update', $draft), $data)->assertSessionHasNoErrors();
+        $this->assertSame(2, $reasonEvents->count());
+        $this->get(route('purchasing.receipts.edit', $draft))->assertOk()->assertViewHas('directReceiptReason', fn ($reason) => $reason === null);
     }
 
     public function test_new_urls_and_navigation_respect_separate_document_and_supplier_permissions(): void

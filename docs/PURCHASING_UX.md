@@ -1,5 +1,16 @@
 # Guided Purchasing workspace
 
+Open **Payables & history** in the Purchasing tabs or sidebar to reach payable sources and purchase price history.
+
+## Quantity-only purchase orders (2026-11-22)
+
+Purchase Orders are quantity commitments: item, order unit and quantity. They do
+not capture or display a rate, discount or order total. Supplier reference and
+notes are optional. The operator records the actual PKR cost per base unit on the
+Goods Receipt Note, where it values stock and GRNI; the later supplier bill must
+match that exact receipt cost. This keeps the PO simple without introducing
+zero-value stock or a second editable cost source.
+
 ## Current simplified admin flow (2026-10-22)
 
 The admin now chooses **Confirm** directly on a completed form. Save for later is
@@ -83,8 +94,8 @@ remain supplier-owned and do not consume accepted order capacity.
 If goods arrive from a purchase made without an order, choose **Receive without
 order**. Select the supplier and warehouse, then enter each item, compatible
 unit, accepted/rejected quantity, actual supplier cost per base unit, lot/roll
-and receiving location. A reason for bypassing the order is required and saved
-to the document audit history. Posting uses the same stock and GRNI entries as
+and receiving location. An optional reason for bypassing the order is saved
+to the document audit history when entered. Posting uses the same stock and GRNI entries as
 an order-backed receipt. Create the supplier bill from the posted GRN as usual;
 it must match the recorded receipt cost exactly. Returns and receipt statements
 continue to use the same GRN lines. Direct receipts do not create an order or
@@ -266,9 +277,9 @@ acceptance limits. Stop after this authorized UX follow-up; no later module star
 The Goods receipts list now offers **Receive without order**. This creates a
 normal editable Goods Receipt draft whose lines have no purchase-order-line FK.
 Supplier, warehouse, stocked item, compatible unit, quantities, actual base-unit
-cost, lot/roll, receiving location and the reason are captured. The reason is
-appended as an immutable `purchase_direct_receipt_reason` audit event whenever
-the draft is saved. At posting, the existing inventory/GRNI journal and stock
+cost, lot/roll and receiving location are captured. The reason is optional.
+Entering or clearing a reason is recorded in the document's audit history.
+At posting, the existing inventory/GRNI journal and stock
 movement path are reused. Supplier bills still match accepted receipt quantities
 and exact recorded cost; returns still use the original receipt and position.
 
@@ -277,7 +288,7 @@ Files: `PurchasingWorkspace`, `PurchasingService`, `PurchasingController`,
 Routes: existing `GET /purchasing/receipts/create?direct=1` and receipt store,
 show and update routes; no route or permission was added. Tables/migrations: no
 change; `goods_receipt_lines.purchase_order_line_id` was already nullable and the
-existing audit event table stores the required reason. No stock replay, party
+existing audit event table stores the optional reason. No stock replay, party
 balance or payable cache was added.
 
 PHP 8.4 syntax lint, Pint, Blade view compilation and the six receipt routes
@@ -285,3 +296,14 @@ passed. The automated test suite and browser flow were not run for this follow-u
 Exact MySQL 8.4 and live operator acceptance remain pending. No variance handling
 is added: the bill must match the actual cost recorded on the direct receipt.
 Suggested commit: `feat: receive purchases without purchase orders`.
+
+## Inline textile item creation
+
+An authorized Catalog manager may use **Add new textile item** beside the
+stock-item selector on a Purchase Order or Purchase without order receipt.
+The dialog applies the existing Catalog
+classification, category, unit and fabric-specification rules. On success the
+new identity and its base unit are selected on that line. This action creates no
+opening quantity or accounting entry; stock still begins only from an evidenced
+Goods Receipt Note. Purchasing-only operators without `catalog.masters.manage`
+cannot see or call the quick-create action.

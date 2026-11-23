@@ -197,7 +197,7 @@ class ProcessingService
     public function save(int $actor, array $input): Document
     {
         return $this->transaction($actor, 'processing.documents.manage', function () use ($actor, $input) {
-            $d = validator($input, ['manufacturing_batch_document_id' => 'nullable|integer|exists:manufacturing_batches,document_id', 'kind' => 'required|in:job,dispatch,receipt,bill', 'document_date' => 'required|date_format:Y-m-d', 'idempotency_key' => 'required|uuid', 'processing_route_version_id' => 'required_if:kind,job|nullable|integer', 'planned_input_quantity' => 'required_if:kind,job|nullable|numeric|gt:0', 'required_by' => 'nullable|date_format:Y-m-d', 'instructions' => 'nullable|string|max:2000', 'processing_job_document_id' => 'required_if:kind,dispatch,receipt|nullable|integer', 'vendor_party_role_id' => 'required_unless:kind,job|nullable|integer', 'contractor_reference' => 'nullable|string|max:100', 'remarks' => 'nullable|string|max:1000', 'supplier_invoice_number' => 'required_if:kind,bill|nullable|string|max:100', 'supplier_invoice_date' => 'required_if:kind,bill|nullable|date_format:Y-m-d|before_or_equal:document_date', 'due_on' => 'required_if:kind,bill|nullable|date_format:Y-m-d|after_or_equal:supplier_invoice_date', 'lines' => 'required|array|min:1|max:100', 'lines.*' => 'required|array'])->validate();
+            $d = validator($input, ['manufacturing_batch_document_id' => 'nullable|integer|exists:manufacturing_batches,document_id', 'kind' => 'required|in:job,dispatch,receipt,bill', 'document_date' => 'required|date_format:Y-m-d', 'idempotency_key' => 'required|uuid', 'processing_route_version_id' => 'required_if:kind,job|nullable|integer', 'planned_input_quantity' => 'required_if:kind,job|nullable|numeric|gt:0', 'required_by' => 'nullable|date_format:Y-m-d', 'instructions' => 'nullable|string|max:2000', 'processing_job_document_id' => 'required_if:kind,dispatch,receipt|nullable|integer', 'vendor_party_role_id' => 'required_unless:kind,job|nullable|integer', 'contractor_reference' => 'nullable|string|max:100', 'remarks' => 'nullable|string|max:1000', 'supplier_invoice_number' => 'required_if:kind,bill|nullable|string|max:100', 'supplier_invoice_date' => 'required_if:kind,bill|nullable|date_format:Y-m-d|before_or_equal:document_date', 'due_on' => 'required_if:kind,bill|nullable|date_format:Y-m-d|after_or_equal:supplier_invoice_date', 'bill_adjustment_pkr' => ['nullable', 'prohibited_unless:kind,bill', 'regex:/^[+-]?\d{1,16}(?:\.\d{1,4})?$/D'], 'lines' => 'required|array|min:1|max:100', 'lines.*' => 'required|array'])->validate();
             $d['lines'] = array_values($d['lines']);
             $hash = hash('sha256', json_encode($d, JSON_THROW_ON_ERROR));
             $existing = Document::where('idempotency_key', $d['idempotency_key'])->first();
@@ -352,14 +352,18 @@ class ProcessingService
             if ($l['disposition'] === 'accepted' && ($l['return_unit_code'] ?? '') === 'PCS' && $item->baseUnit->code !== 'PCS') {
                 $item = app(FabricMeasurement::class)->pieces($item, $doc->created_by);
             }
+            if ($l['disposition'] === 'accepted' && ($l['return_unit_code'] ?? '') === 'SET' && ! empty($l['complete_suit_bundle'])) {
+                $item = app(FabricMeasurement::class)->suitBundles($item, $doc->created_by);
+            }
             if (! empty($l['return_unit_code']) && $l['return_unit_code'] !== $item->baseUnit->code) {
                 Guard::fail('Returned unit does not match the selected disposition or supported conversion.');
             }
             $converted = $item->base_unit_id !== $s->inputItem->base_unit_id;
             $source = $this->positive($l['source_quantity']);
             $out = $this->positive($l['output_quantity']);
-            $normal = D::input($l['normal_loss_quantity'] ?? '0');
-            $abnormal = D::input($l['abnormal_loss_quantity'] ?? '0');
+            $actualLoss = array_key_exists('loss_quantity', $l);
+            $normal = D::input($actualLoss ? $l['loss_quantity'] : ($l['normal_loss_quantity'] ?? '0'));
+            $abnormal = D::input($actualLoss ? '0' : ($l['abnormal_loss_quantity'] ?? '0'));
             $this->quantityPrecision($s->inputItem, $source);
             $this->quantityPrecision($item, $out);
             $this->quantityPrecision($s->inputItem, $normal);
@@ -367,12 +371,12 @@ class ProcessingService
             $equivalent = $converted ? $this->positive($l['output_source_equivalent_quantity'] ?? '0') : $out;
             $this->quantityPrecision($s->inputItem, $equivalent);
             if ($converted && (empty($d['remarks']) || strlen($d['remarks']) < 10)) {
-                Guard::fail('Record actual cutting/measurement evidence for the returned pieces.');
+                Guard::fail('Record actual cutting/measurement evidence for the counted return.');
             }
             if (bccomp($source, bcadd($equivalent, bcadd($normal, $abnormal, 6), 6), 6)) {
-                Guard::fail('Issued quantity closed must equal returned output plus normal and abnormal loss.');
+                Guard::fail('Issued quantity closed must equal returned output plus loss.');
             }
-            if (bccomp($normal, bcmul($source, $s->permitted_normal_loss_fraction, 6), 6) > 0) {
+            if (! $actualLoss && bccomp($normal, bcmul($source, $s->permitted_normal_loss_fraction, 6), 6) > 0) {
                 Guard::fail('Normal loss exceeds the approved route allowance; classify excess as abnormal loss.');
             }
             $service = '0.000000';
@@ -390,7 +394,12 @@ class ProcessingService
                     Guard::fail('Rejected returns preserve the input item and cannot include charges or loss.');
                 }
             } else {
-                if ($billingUnit->id === $item->base_unit_id) {
+                if ($actualLoss && $billingUnit->code === 'M' && $s->inputItem->baseUnit->code === 'M' && str_contains(strtolower($s->service->code), 'dyeing')) {
+                    $service = $source;
+                    if (filled($l['accepted_service_quantity'] ?? null) && bccomp(D::input($l['accepted_service_quantity']), $service, 6)) {
+                        Guard::fail('Dyeing billed in meters uses the quantity being closed before shrinkage.');
+                    }
+                } elseif ($billingUnit->id === $item->base_unit_id) {
                     $service = $out;
                     if (isset($l['accepted_service_quantity']) && $l['accepted_service_quantity'] !== '' && bccomp(D::input($l['accepted_service_quantity']), $out, 6)) {
                         Guard::fail('Service quantity must equal the accepted measured meters/base units.');
@@ -475,7 +484,11 @@ class ProcessingService
             $rows[] = [$r, $q, $amount];
             $total = $this->money(bcadd($total, $amount, 4));
         }
-        PurchaseInvoice::create(['document_id' => $doc->id, 'payee_party_role_id' => $role->id, 'supplier_invoice_number' => $ref, 'supplier_invoice_date' => $d['supplier_invoice_date'], 'due_on' => $d['due_on'], 'net_amount' => $total, 'gross_amount' => $total, 'notes' => $d['remarks'] ?? null]);
+        $payable = $this->money(bcadd($total, $d['bill_adjustment_pkr'] ?? '0', 4));
+        if (bccomp($payable, '0', 4) <= 0) {
+            Guard::fail('The vendor bill total must be positive after adjustment.');
+        }
+        PurchaseInvoice::create(['document_id' => $doc->id, 'payee_party_role_id' => $role->id, 'supplier_invoice_number' => $ref, 'supplier_invoice_date' => $d['supplier_invoice_date'], 'due_on' => $d['due_on'], 'net_amount' => $payable, 'gross_amount' => $payable, 'notes' => $d['remarks'] ?? null]);
         foreach ($rows as $i => [$r,$q,$amount]) {
             $line = PurchaseInvoiceLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'line_kind' => 'processing', 'processing_job_step_id' => $r->processing_job_step_id, 'description' => 'Processing receipt '.$r->receipt->document->number.' line '.$r->line_no, 'unit_id' => $r->billing_unit_id, 'quantity' => $q, 'base_quantity' => $q, 'conversion_factor' => 1, 'unit_price' => $r->unit_rate_pkr, 'net_amount' => $amount, 'gross_amount' => $amount]);
             PurchaseInvoiceProcessingMatch::create(['purchase_invoice_line_id' => $line->id, 'processing_receipt_line_id' => $r->id, 'billed_service_quantity' => $q, 'net_amount' => $amount, 'accrued_value_relieved' => $amount]);
@@ -733,7 +746,7 @@ class ProcessingService
                 Guard::fail('Receipt exceeds outstanding issued quantity.');
             }
             $target = $positions[$l->output_stock_position_id];
-            if ($target->lot->item_id !== ($l->disposition === 'accepted' ? $s->output_item_id : $s->input_item_id) && ! ($l->disposition === 'accepted' && app(FabricMeasurement::class)->isPieceOutput($s->outputItem, $target->lot->item))) {
+            if ($target->lot->item_id !== ($l->disposition === 'accepted' ? $s->output_item_id : $s->input_item_id) && ! ($l->disposition === 'accepted' && app(FabricMeasurement::class)->isConvertedOutput($s->outputItem, $target->lot->item))) {
                 Guard::fail('Returned item differs from the approved stage output/disposition.');
             }
             $layer = StockCostLayer::where('receipt_stock_movement_id', $dispatch->contractor_stock_movement_id)->lockForUpdate()->firstOrFail();
@@ -803,10 +816,17 @@ class ProcessingService
             }
             $total = bcadd($total, $expected, 4);
         }
-        if (bccomp($total, $h->gross_amount, 4) || bccomp($total, '0', 4) <= 0) {
+        $draft = AuditEvent::where('document_id', $doc->id)->where('action', 'processing_draft_created')->first();
+        $adjustment = $draft?->after_json['input']['bill_adjustment_pkr'] ?? '0';
+        $payable = bcadd($total, $adjustment, 4);
+        if (bccomp($payable, $h->gross_amount, 4) || bccomp($payable, '0', 4) <= 0) {
             Guard::fail('Contractor bill total does not reconcile.');
         }
-        $this->journals->post($doc, [$this->documents->account('processing_accrual') => $total, $this->documents->account('supplier_payable') => D::negative($total, 4)], 'operational', $role->party_id, $role->id, $h->due_on->format('Y-m-d'));
+        $amounts = [$this->documents->account('processing_accrual') => $total, $this->documents->account('supplier_payable') => D::negative($payable, 4)];
+        if (bccomp($adjustment, '0', 4) !== 0) {
+            $amounts[$this->documents->account('processing_bill_adjustment')] = $adjustment;
+        }
+        $this->journals->post($doc, $amounts, 'operational', $role->party_id, $role->id, $h->due_on->format('Y-m-d'));
     }
 
     public function cancel(int $actor, int $id, int $version, string $reason): Document

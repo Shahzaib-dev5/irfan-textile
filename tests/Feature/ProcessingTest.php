@@ -82,6 +82,19 @@ class ProcessingTest extends TestCase
         $this->assertSame('0.000000', $this->processing->outstanding(ProcessingDispatch::find($d->id)->lines->first()));
     }
 
+    public function test_receipt_rejects_issued_quantity_not_equal_to_output_and_losses(): void
+    {
+        $dispatch = $this->dispatch($this->job(), $this->position($this->opening()));
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('Issued quantity closed must equal returned output plus normal and abnormal loss.');
+
+        $this->processingReceipt($dispatch, '60', '54', false, [
+            'normal_loss_quantity' => '4',
+            'abnormal_loss_quantity' => '1',
+        ]);
+    }
+
     public function test_over_receipt_rolls_back_without_stock_or_journal_changes(): void
     {
         $d = $this->dispatch($this->job(), $this->position($this->opening()));

@@ -51,7 +51,7 @@ class FinanceController extends Controller
     {
         $document = $service->confirm($request->user()->id, $request->all());
 
-        return redirect()->route('finance.show', $document)->with('status', 'Company expense confirmed.');
+        return redirect()->route('finance.show', $document)->with('status', 'Company expense voucher confirmed.');
     }
 
     public function supplierCredit(Request $request)

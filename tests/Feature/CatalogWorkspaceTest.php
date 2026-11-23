@@ -92,6 +92,28 @@ class CatalogWorkspaceTest extends TestCase
         $this->get(route('catalog.collections'))->assertOk();
     }
 
+    public function test_textile_settings_dropdown_groups_definition_masters(): void
+    {
+        $catalog = route('catalog.index', ['master' => 'items']);
+        $serviceTypes = route('processing.services.index');
+        $response = $this->get($catalog)
+            ->assertOk()
+            ->assertSee('Textile settings')
+            ->assertSee(route('catalog.index', ['master' => 'categories']))
+            ->assertSee(route('catalog.index', ['master' => 'units']))
+            ->assertSee(route('catalog.index', ['master' => 'designs']))
+            ->assertSee(route('catalog.index', ['master' => 'colors']));
+        $this->assertSame(1, preg_match('/id="textile-settings-menu"[^>]*>(.*?)<\/div>/s', $response->getContent(), $menu));
+        $this->assertStringContainsString($serviceTypes, $menu[1]);
+        $this->get(route('processing.custody'))->assertOk()->assertDontSee($serviceTypes);
+        $this->get($serviceTypes)->assertOk()->assertSee('Processing service types')
+            ->assertSee('aria-label="Textile sections"', false);
+
+        $this->actingAs($this->userWith(['catalog.masters.view']))->get($catalog)
+            ->assertOk()->assertDontSee($serviceTypes);
+        $this->get($serviceTypes)->assertForbidden();
+    }
+
     public function test_create_presets_are_guidance_and_do_not_write_items_or_stock(): void
     {
         $before = Item::count();

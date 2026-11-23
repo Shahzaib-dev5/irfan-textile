@@ -1,5 +1,50 @@
 # Project state and phase completion reports
 
+## Complete suit returns from Fabric In (2026-11-23)
+
+Fabric In receives complete suit sets from a meter dispatch before the finished
+article is selected. The receipt creates a processed-material SET lot. Add ready
+suits later to consume the released lot and post finished SUIT stock. No schema
+or route changes. See [Fabric conversion](FABRIC_CONVERSION.md).
+
+## Fabric In loss and vendor bill adjustments (2026-11-23)
+
+Fabric In accepts a single measured loss with no advance allowance. Dyeing
+billed per meter uses the quantity being closed before shrinkage. The vendor
+bill accepts a signed adjustment, captured in the existing audit stream and
+posted separately from receipt accrual. Processing account 5121 was configured
+locally. No schema or route changes. See [Fabric conversion](FABRIC_CONVERSION.md).
+
+## Inline textile items on direct goods receipts (2026-11-23)
+
+Purchase without order shares the Purchase Order stock-item picker and quick-add
+dialog. Catalog-authorized operators can create a textile item and select its base
+unit on the current receipt line. The existing Catalog endpoint and receipt
+workflow are used. No route or schema changes are required.
+
+## Quantity-only purchase orders (2026-11-22)
+
+Purchase Orders now capture the supplier, warehouse, item, unit and ordered
+quantity without asking for a rate or discount. Supplier reference and notes
+remain optional. Actual supplier cost is required when the goods are received so
+inventory/GRNI valuation is never created at zero; the supplier bill continues
+to use the existing exact-cost matching flow. Existing posted order and stock
+history is preserved, and no schema or migration changed.
+
+## Purchase-order inline textile item creation (2026-11-22)
+
+Purchase Order lines now provide a permission-gated **Add new textile item**
+dialog. Catalog managers can create a validated reusable stock identity without
+leaving or losing the order, and the new item and its base unit are selected on
+the current line immediately. The existing Catalog service remains authoritative;
+no stock quantity, lot, journal or balance is created until the normal GRN flow.
+No schema or migration changed. The additive JSON endpoint is
+`POST /purchasing/items/quick` and requires `catalog.masters.manage`.
+
+Focused verification passed on PHP 8.4: 2 tests / 8 assertions; Purchasing
+JavaScript regression passed 5 tests. PHP syntax and diff checks passed. Blade
+and production-build results are recorded in TESTING.md. Stop remains Phase 12.
+
 ## Local fresh start (2026-11-19)
 
 User-authorized local dummy data reset is complete. Company and default configuration remain; transactions, parties, items, and stock are empty. See [fresh start reset](FRESH_START_RESET.md) for backup, exact scope, and checks. Earlier row counts below describe the pre-reset state.

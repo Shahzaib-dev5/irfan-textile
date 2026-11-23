@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Models\GoodsReceipt;
 use App\Models\GoodsReceiptLine;
 use App\Models\Item;
+use App\Models\ItemCategory;
 use App\Models\PartyOpenItem;
 use App\Models\PartyRole;
 use App\Models\PaymentTerm;
@@ -19,10 +20,12 @@ use App\Models\PurchaseReturn;
 use App\Models\Unit;
 use App\Models\Warehouse;
 use App\Models\WarehouseLocation;
+use App\Modules\Catalog\Services\CatalogService;
 use App\Modules\Purchasing\Http\Requests\PurchaseActionRequest;
 use App\Modules\Purchasing\Http\Requests\SavePurchaseRequest;
 use App\Modules\Purchasing\Services\PurchasingService;
 use App\Modules\Purchasing\Services\PurchasingWorkspace;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class PurchasingController extends Controller
@@ -78,14 +81,18 @@ class PurchasingController extends Controller
         $page = PurchasingWorkspace::PAGES[$kind];
         $header = $document->exists ? $service->header($document) : null;
         $context = $workspace->context($request, $kind, $header, $document->exists);
-        $directReceiptReason = $document->exists && $kind === 'receipt' ? AuditEvent::where('document_id', $document->id)->where('action', 'purchase_direct_receipt_reason')->latest('id')->value('after_json->reason') : null;
+        $directReceiptAudit = $document->exists && $context['directReceipt']
+            ? AuditEvent::where('document_id', $document->id)->where('action', 'purchase_direct_receipt_reason')->latest('id')->first()
+            : null;
+        $directReceiptReason = $directReceiptAudit?->after_json['reason'] ?? null;
         if ($document->exists && $service->workflow($document) === 'submitted') {
             abort(403, 'Return the submitted order to draft before editing.');
         }
         $suppliers = $this->suppliers();
         $warehouses = Warehouse::where('is_active', true)->get();
         $locations = WarehouseLocation::with('warehouse')->where('is_active', true)->whereIn('location_type', ['internal', 'quarantine'])->whereHas('warehouse', fn ($q) => $q->where('is_active', true))->get();
-        $items = Item::with('baseUnit')->where('is_stocked', true)->where('is_active', true)->get();
+        $items = Item::with('baseUnit')->where('is_stocked', true)->where('is_active', true)->orderBy('sku')->get();
+        $itemCategories = ItemCategory::where('is_active', true)->orderBy('name')->get();
         $units = Unit::where('is_active', true)->get();
         $terms = PaymentTerm::all();
         $orderLines = PurchaseOrderLine::with(['order.document', 'order.supplier.party', 'item'])->whereHas('order.document', fn ($q) => $q->where('status', 'posted'))->get();
@@ -93,7 +100,21 @@ class PurchasingController extends Controller
         $choices = $workspace->choices($kind, $header, $context, $orderLines, $receiptLines, $locations, $service);
         $positions = $choices['positions'];
 
-        return view('module.purchasing::form', $choices + $context + compact('document', 'header', 'kind', 'page', 'suppliers', 'warehouses', 'items', 'units', 'terms', 'directReceiptReason'));
+        return view('module.purchasing::form', $choices + $context + compact('document', 'header', 'kind', 'page', 'suppliers', 'warehouses', 'items', 'itemCategories', 'units', 'terms', 'directReceiptReason'));
+    }
+
+    public function quickItem(Request $request, CatalogService $catalog): JsonResponse
+    {
+        $this->authorize('create', Item::class);
+        $input = array_replace($request->all(), ['is_stocked' => true, 'is_active' => true]);
+        $input['track_rolls'] = $request->boolean('track_rolls');
+        $item = $catalog->save('items', $input);
+        $item->load('baseUnit');
+
+        return response()->json(['item' => [
+            'id' => $item->id, 'sku' => $item->sku, 'name' => $item->name,
+            'base_unit_id' => $item->base_unit_id, 'unit' => $item->baseUnit->code,
+        ]], 201);
     }
 
     public function save(SavePurchaseRequest $request, PurchasingService $service, ?Document $document = null)

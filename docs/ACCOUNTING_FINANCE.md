@@ -208,6 +208,13 @@ fingerprints and empty new operational tables. Do not use migrate:fresh on appli
 
 ## Authorization and screens
 
+The Finance tabs and sidebar group Company expense voucher, Cash payable voucher
+and Cash receipt voucher under **Voucher** for users with finance posting access.
+The **Textile bill** menu opens the existing Purchasing supplier bills and
+Processing vendor bills screens according to the user's module permissions.
+The bill list shortcuts are grouped in Finance. The source receipt pages still
+offer their matched bill creation actions.
+
 Six new permissions: finance view, post, configure, opening, reverse and reconcile
 under `accounting.finance.*`. Existing calendar permissions are separate.
 FinanceSetupSeeder attaches accounting permissions to the existing super-admin

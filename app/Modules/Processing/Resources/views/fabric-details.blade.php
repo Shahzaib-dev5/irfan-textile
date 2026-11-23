@@ -5,6 +5,12 @@
 @if(!empty($fabricFlow->details[$field]))<p><span class="text-slate-500">{{ $label }}:</span> {{ $fabricFlow->details[$field] }}</p>@endif
 @endforeach
 </div>
-@if($fabricFlow->onward_document_id)<p class="mt-3">Direct vendor handover: <a class="text-brand underline" href="{{ route('processing.show',$fabricFlow->onward_document_id) }}">{{ $fabricFlow->onwardDocument->number }}</a>. No warehouse receipt was recorded.</p>@endif
+@if($fabricFlow->onward_document_id && ($fabricFlow->details['return_unit_code'] ?? null) === 'SUIT')
+<p class="mt-3">Complete suits posted: @if(auth()->user()->hasPermissionTo('production.view'))<a class="text-brand underline" href="{{ route('production.show',$fabricFlow->onward_document_id) }}">{{ $fabricFlow->onwardDocument->number }}</a>@else{{ $fabricFlow->onwardDocument->number }}@endif</p>
+@elseif(($fabricFlow->details['return_unit_code'] ?? null) === 'SUIT')
+<p class="mt-3">Complete suit sets received. Use them as material when adding a finished article later.@if(auth()->user()->hasPermissionTo('inventory.view') && auth()->user()->hasPermissionTo('inventory.manage')) <a class="text-brand underline" href="{{ route('physical-stock.create') }}">Open Ready Suit Stock</a>@endif</p>
+@elseif($fabricFlow->onward_document_id)
+<p class="mt-3">Direct vendor handover: <a class="text-brand underline" href="{{ route('processing.show',$fabricFlow->onward_document_id) }}">{{ $fabricFlow->onwardDocument->number }}</a>. No warehouse receipt was recorded.</p>
+@endif
 <p class="mt-3 text-xs text-slate-500">Component counts describe this receipt. Physical custody is tracked in the fabric stock unit; suit billing is recorded separately.</p>
 </section>

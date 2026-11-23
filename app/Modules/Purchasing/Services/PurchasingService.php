@@ -158,7 +158,7 @@ class PurchasingService
     {
         return $this->transaction($actor, 'purchasing.documents.manage', function () use ($actor, $input, $id) {
             $data = validator($input, [
-                'kind' => 'required|in:order,receipt,return,bill', 'direct_receipt' => 'sometimes|boolean', 'direct_receipt_reason' => 'required_if:direct_receipt,1|nullable|string|min:5|max:500', 'document_date' => 'required|date_format:Y-m-d', 'idempotency_key' => 'required|uuid', 'lock_version' => 'sometimes|integer|min:0',
+                'kind' => 'required|in:order,receipt,return,bill', 'direct_receipt' => 'sometimes|boolean', 'direct_receipt_reason' => 'nullable|string|min:5|max:500', 'document_date' => 'required|date_format:Y-m-d', 'idempotency_key' => 'required|uuid', 'lock_version' => 'sometimes|integer|min:0',
                 'supplier_party_role_id' => 'required|integer|exists:party_roles,id', 'warehouse_id' => 'required_unless:kind,bill|nullable|integer|exists:warehouses,id',
                 'payment_term_id' => 'nullable|integer|exists:payment_terms,id', 'expected_on' => 'nullable|date_format:Y-m-d', 'supplier_reference' => 'nullable|string|max:100', 'notes' => 'nullable|string|max:5000',
                 'supplier_challan_number' => 'nullable|string|max:100', 'supplier_challan_date' => 'nullable|date_format:Y-m-d', 'received_at' => 'nullable|date',
@@ -217,8 +217,9 @@ class PurchasingService
                 'bill' => $this->prepareBill($doc, $data, $role),
             };
             $this->audit->record('documents', $doc->id, $id ? 'purchase_draft_updated' : 'purchase_draft_created', null, ['input_hash' => $hash, 'payload' => $this->payload($doc)], $actor, $doc->id);
-            if (! empty($data['direct_receipt'])) {
-                $this->audit->record('documents', $doc->id, 'purchase_direct_receipt_reason', null, ['reason' => $data['direct_receipt_reason']], $actor, $doc->id);
+            $directReason = $data['direct_receipt_reason'] ?? null;
+            if (! empty($data['direct_receipt']) && (filled($directReason) || ($id && array_key_exists('direct_receipt_reason', $data)))) {
+                $this->audit->record('documents', $doc->id, 'purchase_direct_receipt_reason', null, ['reason' => filled($directReason) ? $directReason : null], $actor, $doc->id);
             }
             if (! $id) {
                 $this->documents->event($doc, 'created', $actor, $doc->idempotency_key, null, 'draft');
@@ -232,13 +233,10 @@ class PurchasingService
     {
         PurchaseOrder::updateOrCreate(['document_id' => $doc->id], ['supplier_party_role_id' => $role->id, 'ship_to_warehouse_id' => $data['warehouse_id'], 'payment_term_id' => $data['payment_term_id'] ?? $role->supplierProfile->payment_term_id, 'expected_on' => $data['expected_on'] ?? null, 'supplier_reference' => $data['supplier_reference'] ?? null, 'notes' => $data['notes'] ?? null]);
         foreach ($data['lines'] as $i => $input) {
-            $line = validator($input, ['item_id' => 'required|integer|exists:items,id', 'description' => 'nullable|string|max:255', 'unit_id' => 'required|integer|exists:units,id', 'quantity' => 'required', 'unit_price' => 'required', 'discount_amount' => 'nullable', 'expected_on' => 'nullable|date_format:Y-m-d', 'tax_rate_id' => 'prohibited'])->validate();
+            $line = validator($input, ['item_id' => 'required|integer|exists:items,id', 'description' => 'nullable|string|max:255', 'unit_id' => 'required|integer|exists:units,id', 'quantity' => 'required', 'expected_on' => 'nullable|date_format:Y-m-d', 'tax_rate_id' => 'prohibited'])->validate();
             $item = $this->item($line['item_id']);
             [$qty,$base,$factor] = $this->snapshot($item, $line['unit_id'], (string) $line['quantity']);
-            $price = D::input($line['unit_price'], 8);
-            $discount = D::input($line['discount_amount'] ?? '0', 4);
-            $this->money(bcsub(D::round(bcmul($qty, $price, 14)), $discount, 4));
-            PurchaseOrderLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'item_id' => $item->id, 'description' => $line['description'] ?? $item->name, 'unit_id' => $line['unit_id'], 'quantity' => $qty, 'base_quantity' => $base, 'conversion_factor' => $factor, 'unit_price' => $price, 'discount_amount' => $discount, 'expected_on' => $line['expected_on'] ?? $data['expected_on'] ?? null]);
+            PurchaseOrderLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'item_id' => $item->id, 'description' => $line['description'] ?? $item->name, 'unit_id' => $line['unit_id'], 'quantity' => $qty, 'base_quantity' => $base, 'conversion_factor' => $factor, 'unit_price' => 0, 'discount_amount' => 0, 'expected_on' => $line['expected_on'] ?? $data['expected_on'] ?? null]);
         }
     }
 
@@ -274,9 +272,9 @@ class PurchasingService
         $seen = [];
         $quantities = [];
         foreach ($data['lines'] as $i => $input) {
-            $rules = ['purchase_order_line_id' => $direct ? 'prohibited' : 'required|integer|exists:purchase_order_lines,id', 'accepted_quantity' => 'required', 'rejected_quantity' => 'nullable', 'warehouse_location_id' => 'required|integer|exists:warehouse_locations,id', 'lot_number' => 'required|string|max:50', 'roll_number' => 'nullable|string|max:60', 'width_mm' => 'nullable|decimal:0,3|gt:0|max:999999999', 'quality_status' => 'required|in:pending,released,held,rejected', 'inspection_notes' => 'nullable|string|max:500', 'external_lot_reference' => 'nullable|string|max:100', 'external_roll_reference' => 'nullable|string|max:100'];
+            $rules = ['purchase_order_line_id' => $direct ? 'prohibited' : 'required|integer|exists:purchase_order_lines,id', 'accepted_quantity' => 'required', 'rejected_quantity' => 'nullable', 'warehouse_location_id' => 'required|integer|exists:warehouse_locations,id', 'lot_number' => 'required|string|max:50', 'roll_number' => 'nullable|string|max:60', 'width_mm' => 'nullable|decimal:0,3|gt:0|max:999999999', 'quality_status' => 'required|in:pending,released,held,rejected', 'inspection_notes' => 'nullable|string|max:500', 'external_lot_reference' => 'nullable|string|max:100', 'external_roll_reference' => 'nullable|string|max:100', 'unit_cost' => 'required|numeric|gt:0'];
             if ($direct) {
-                $rules += ['item_id' => 'required|integer|exists:items,id', 'unit_id' => 'required|integer|exists:units,id', 'unit_cost' => 'required|numeric|gt:0'];
+                $rules += ['item_id' => 'required|integer|exists:items,id', 'unit_id' => 'required|integer|exists:units,id'];
             }
             $line = validator($input, $rules)->validate();
             $po = $direct ? null : $this->approvedLine($line['purchase_order_line_id'], $role->id, $data['warehouse_id']);
@@ -325,14 +323,9 @@ class PurchasingService
             if (isset($seen[$position->id])) {
                 Guard::fail('Use one receipt line per lot/roll/location position.');
             } $seen[$position->id] = true;
-            if ($direct) {
-                $cost = D::input((string) $line['unit_cost'], 8);
-                if (bccomp($cost, '0', 8) <= 0) {
-                    Guard::fail('Enter the supplier cost per base unit for a direct receipt.');
-                }
-            } else {
-                $orderNet = bcsub(D::round(bcmul($po->quantity, $po->unit_price, 14)), $po->discount_amount, 4);
-                $cost = D::round(bcdiv($orderNet, $po->base_quantity, 16), 8);
+            $cost = D::input((string) $line['unit_cost'], 8);
+            if (bccomp($cost, '0', 8) <= 0) {
+                Guard::fail('Enter the actual supplier cost per base unit for this receipt.');
             }
             $value = $this->money(D::round(bcmul($base, $cost, 14)));
             GoodsReceiptLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'purchase_order_line_id' => $po?->id, 'item_id' => $item->id, 'stock_position_id' => $position->id, 'unit_id' => $unitId, 'received_quantity' => bcadd($qty, $rejected, 6), 'accepted_quantity' => $qty, 'rejected_quantity' => $rejected, 'conversion_factor' => $factor, 'accepted_base_quantity' => $base, 'provisional_unit_cost' => $cost, 'provisional_value' => $value, 'inspection_notes' => $line['inspection_notes'] ?? null]);

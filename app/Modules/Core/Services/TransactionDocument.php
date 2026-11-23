@@ -12,7 +12,6 @@ use App\Models\Unit;
 use App\Models\Warehouse;
 use App\Modules\FinishedGoods\Services\ActualCosting;
 use App\Modules\FinishedGoods\Services\PackingService;
-use App\Modules\Inventory\Support\Decimal;
 use App\Modules\Processing\Services\ProcessingService;
 use App\Modules\Production\Services\ProductionService;
 use App\Modules\Purchasing\Services\PurchasingService;
@@ -59,6 +58,10 @@ class TransactionDocument
             $meta['Contractor reference'] = $header->contractor_reference;
         }
         [$columns, $rows, $total] = $module === 'purchasing' ? $this->purchasing($kind, $header) : $this->processing($kind, $header);
+        if ($module === 'processing' && $kind === 'bill' && bccomp($header->processingBillAdjustment(), '0', 4) !== 0) {
+            $meta['Bill adjustment (PKR)'] = $header->processingBillAdjustment();
+            $total = $header->gross_amount;
+        }
         if ($module === 'processing') {
             $flow = ProcessingFabricFlow::with('onwardDocument')->where('document_id', $document->id)->orWhere('onward_document_id', $document->id)->first();
             if ($flow) {
@@ -68,7 +71,11 @@ class TransactionDocument
                     }
                 }
                 if ($flow->onwardDocument) {
-                    $meta['Direct vendor handover'] = $flow->onwardDocument->number.' (no warehouse receipt)';
+                    if (($flow->details['return_unit_code'] ?? null) === 'SUIT') {
+                        $meta['Complete suit stock report'] = $flow->onwardDocument->number;
+                    } else {
+                        $meta['Direct vendor handover'] = $flow->onwardDocument->number.' (no warehouse receipt)';
+                    }
                 }
             }
         }
@@ -84,18 +91,16 @@ class TransactionDocument
     private function purchasing(string $kind, mixed $header): array
     {
         $columns = match ($kind) {
-            'order' => ['Item / description', 'Quantity', 'Unit', 'PKR / unit', 'Discount PKR', 'Net PKR'],
+            'order' => ['Item / description', 'Quantity', 'Unit'],
             'receipt' => ['Item / lot / roll', 'PO reference', 'Accepted', 'Rejected', 'Unit', 'Location'],
             'return' => ['Item / lot / roll', 'GRN reference', 'Returned', 'Unit', 'Reason'],
             'bill' => ['Item / description', 'GRN reference', 'Quantity', 'Unit', 'PKR / unit', 'Discount PKR', 'Net PKR'],
         };
         $rows = [];
-        $total = in_array($kind, ['order', 'bill']) ? '0.0000' : null;
+        $total = $kind === 'bill' ? '0.0000' : null;
         foreach ($header->lines as $line) {
             if ($kind === 'order') {
-                $net = bcsub(Decimal::round(bcmul($line->quantity, $line->unit_price, 14)), $line->discount_amount, 4);
-                $rows[] = [$line->item->sku."\n".$line->description, $line->quantity, Unit::find($line->unit_id)?->code, $line->unit_price, $line->discount_amount, $net];
-                $total = bcadd($total, $net, 4);
+                $rows[] = [$line->item->sku."\n".$line->description, $line->quantity, Unit::find($line->unit_id)?->code];
             } elseif ($kind === 'receipt') {
                 $rows[] = [$this->stockLabel($line->position), $line->orderLine->order->document->number, $line->accepted_quantity, $line->rejected_quantity, Unit::find($line->unit_id)?->code, $line->position->location->code];
             } elseif ($kind === 'return') {
@@ -115,7 +120,7 @@ class TransactionDocument
         $columns = match ($kind) {
             'job' => ['Stage / service', 'Input / output item', 'Contractor', 'Planned input / output', 'PKR / billing unit'],
             'dispatch' => ['Stage / service', 'Source item / lot / roll', 'Custody location', 'Dispatched', 'Unit'],
-            'receipt' => ['Stage / result', 'Dispatch', 'Output item / lot / roll', 'Input closed', 'Returned', 'Normal / abnormal loss', 'Charge PKR'],
+            'receipt' => ['Stage / result', 'Dispatch', 'Output item / lot / roll', 'Input closed', 'Returned', 'Loss', 'Charge PKR'],
             'bill' => ['Description', 'Processing receipt', 'Service quantity', 'Billing unit', 'PKR / unit', 'Net PKR'],
         };
         $rows = [];
@@ -127,7 +132,7 @@ class TransactionDocument
                 $rows[] = [$line->step->line_no.' / '.$line->step->service->name, $this->stockLabel($line->source), $line->contractor->location->code, $line->quantity, $line->source->lot->item->baseUnit->code];
             } elseif ($kind === 'receipt') {
                 $unit = $line->step->inputItem->baseUnit->code;
-                $rows[] = [$line->step->service->name.' / '.$line->disposition, $line->dispatchLine->dispatch->document->number, $this->stockLabel($line->output), $line->source_quantity.' '.$unit, $line->output_quantity.' '.$line->output->lot->item->baseUnit->code.'; retained '.$line->output_source_equivalent_quantity.' '.$unit, $line->normal_loss_quantity.' / '.$line->abnormal_loss_quantity.' '.$unit, $line->service_accrual_pkr.' ('.$line->accepted_service_quantity.' '.$line->billingUnit->code.' @ '.$line->unit_rate_pkr.')'];
+                $rows[] = [$line->step->service->name.' / '.$line->disposition, $line->dispatchLine->dispatch->document->number, $this->stockLabel($line->output), $line->source_quantity.' '.$unit, $line->output_quantity.' '.$line->output->lot->item->baseUnit->code.'; retained '.$line->output_source_equivalent_quantity.' '.$unit, bcadd($line->normal_loss_quantity, $line->abnormal_loss_quantity, 6).' '.$unit, $line->service_accrual_pkr.' ('.$line->accepted_service_quantity.' '.$line->billingUnit->code.' @ '.$line->unit_rate_pkr.')'];
                 $total = bcadd($total, $line->service_accrual_pkr, 4);
             } else {
                 $matches = PurchaseInvoiceProcessingMatch::with('receiptLine.receipt.document')->where('purchase_invoice_line_id', $line->id)->get();

@@ -1,5 +1,20 @@
 # Testing and validation
 
+## Complete suit returns from Fabric In (2026-11-23)
+
+Four PHP 8.4 feature tests passed with 56 assertions. They cover the SUIT
+selector without a Catalog variant, receipt into SET stock, later conversion
+to finished stock with FIFO and vendor cost, replay, existing piece conversion,
+shrinkage billing, and vendor handover. Blade compilation and diff checks passed.
+
+## Fabric In loss and vendor bill adjustments (2026-11-23)
+
+Two PHP 8.4 feature tests passed with 19 assertions. They cover actual loss
+above the old allowance, pre-shrinkage dyeing charges, signed partial-bill
+adjustments, posting replay, and historical conversion compatibility.
+Eight Processing JavaScript tests, Blade compilation, and the 71-module Vite
+build passed. No live receipt or bill was posted.
+
 ## IB Fashion branding (2026-11-19)
 
 `TransactionPdfLayoutTest`: 1 passed, 10 assertions. It checks that the prepared logo is embedded in the print HTML and that the PDF still renders a multi-page document. Blade view cache and PHP lint passed. Navbar and favicon assets were checked in templates; no browser visual test was run.
@@ -983,3 +998,22 @@ requirements. No application database was migrated/reset or populated by tests.
 - The focused PHPUnit run could not start: the available PHP CLI is 8.2.12 while
   Composer requires PHP 8.3 or newer. No automated runtime, Blade compilation,
   browser, or target MySQL 8.4 result is claimed for this follow-up.
+
+## Purchase-order inline textile item creation (2026-11-22)
+
+- PHP 8.4 focused feature tests: 2 passed, 8 assertions.
+- Node Purchasing regression tests: 5 passed.
+- PHP syntax checks passed for the changed controller and route file.
+- Blade compilation passed and the Vite production build transformed 71 modules.
+- `git diff --check` passed (line-ending notices only for pre-existing/user files).
+
+## Quantity-only purchase orders (2026-11-22)
+
+Focused Purchasing checks cover a rate-free order, optional supplier reference
+and notes, zero-valued legacy storage columns, required receipt actual cost, and
+unchanged receipt/bill posting. PHP 8.4 results: 3 Purchasing tests / 26
+assertions and 1 transaction-PDF test / 10 assertions passed. Blade compilation,
+Pint and 5 Purchasing JavaScript tests passed. The production-build retry was
+blocked before compilation by a transient Windows/OneDrive access-denied error
+resolving `vite.config.js`; the immediately preceding build for the same JS bundle
+had passed with 71 modules.

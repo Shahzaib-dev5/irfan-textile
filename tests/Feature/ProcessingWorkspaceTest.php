@@ -62,8 +62,8 @@ class ProcessingWorkspaceTest extends TestCase
         }
         $this->get('/processing/jobs?kind=bill')->assertOk()->assertViewHas('documents', fn ($rows) => $rows->count() === 1 && $rows->first()->id === $job->id);
         $this->get(route('processing.jobs.show', $bill))->assertNotFound();
-        $this->get('/processing')->assertRedirect(route('processing.jobs.index'));
-        $this->get('/processing/jobs')->assertSee('processing-sidebar-links')->assertSee('Stock with vendors')->assertSee('What happens here?');
+        $this->get('/processing')->assertRedirect(route('processing.custody'));
+        $this->get('/processing/jobs')->assertSee('processing-sidebar-links')->assertSee('Fabric Out/In')->assertSee(route('processing.fabric.out'))->assertSee(route('processing.fabric.in'))->assertSee('Fabric history')->assertSee(route('processing.dispatches.index'))->assertSee(route('processing.receipts.index'))->assertSee('Stock with vendors')->assertDontSee('>Jobs<', false)->assertSee('What happens here?');
     }
 
     public function test_job_dispatch_receipt_bill_links_keep_the_original_context(): void
@@ -171,7 +171,7 @@ class ProcessingWorkspaceTest extends TestCase
     public function test_new_routes_enforce_permissions_and_vendor_only_navigation_is_separate(): void
     {
         $read = $this->limitedUser(['processing.documents.view']);
-        $this->actingAs($read)->get('/processing')->assertRedirect(route('processing.jobs.index'));
+        $this->actingAs($read)->get('/processing')->assertRedirect(route('processing.custody'));
         $this->get('/processing/jobs')->assertOk()->assertDontSee(route('vendor.index'));
         foreach (['jobs', 'dispatches', 'receipts', 'bills'] as $kind) {
             $this->get('/processing/'.$kind)->assertOk();

@@ -1,5 +1,20 @@
 # Changelog
 
+## Complete suit returns from Fabric In (2026-11-23)
+
+Added the SUIT return unit for complete sets. Fabric In records processed sets,
+and Ready Suit Stock can convert them to a finished article later.
+
+## Fabric In loss and vendor bill adjustments (2026-11-23)
+
+Added one actual loss quantity to Fabric In, billed meter-based dyeing on
+pre-shrinkage quantity, and added signed adjustments to vendor bills and PDFs.
+
+## Inline textile items on direct goods receipts (2026-11-23)
+
+Added the existing Catalog quick-add dialog to Purchase without order and
+selected the new item and its base unit on the receipt line.
+
 ## IB Fashion branding (2026-11-19)
 
 Added the supplied company logo as a prepared full mark and monogram icon. The monogram appears in the browser favicon, navigation header, and sign-in screen. The full mark is embedded in transaction PDFs and print views through the shared document renderer. No database migration or transaction data change.
@@ -405,3 +420,12 @@ Reused shared parties, FIFO/value ledgers, document numbering and SourceJournal;
 blocked generic inventory depletion of job custody. Updated phase documentation
 and installation guidance. No application reset, fabricated stock, new dependencies,
 Production/sales/payment implementation or phase advancement occurred.
+
+## 2026-11-22
+
+- Added permission-gated inline textile-item creation to Purchase Order lines,
+  reusing Catalog validation and selecting the new item's base unit without
+  creating stock or accounting history.
+- Simplified Purchase Orders to quantity commitments only. Rates and discounts
+  are no longer entered or displayed on orders; actual cost is captured at GRN,
+  while supplier reference and notes remain optional.

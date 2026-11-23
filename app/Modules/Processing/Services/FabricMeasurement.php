@@ -12,10 +12,20 @@ class FabricMeasurement
 {
     public function pieces(Item $source, int $actor): Item
     {
+        return $this->convertedItem($source, $actor, 'PCS', 'CUT-PCS-', 'cut pieces');
+    }
+
+    public function suitBundles(Item $source, int $actor): Item
+    {
+        return $this->convertedItem($source, $actor, 'SET', 'SUIT-SET-', 'complete suit component sets');
+    }
+
+    private function convertedItem(Item $source, int $actor, string $unitCode, string $prefix, string $label): Item
+    {
         if (! $source->isFabric() || $source->baseUnit->code !== 'M') {
-            Guard::fail('Only meter-based fabric can be converted to pieces.');
+            Guard::fail('Only meter-based fabric can be converted to counted fabric.');
         }
-        $unit = Unit::where('code', 'PCS')->where('is_active', true)->firstOrFail();
+        $unit = Unit::where('code', $unitCode)->where('is_active', true)->firstOrFail();
         $existing = DB::table('fabric_measurement_items')->where('source_item_id', $source->id)->where('unit_id', $unit->id)->first();
         if ($existing) {
             $item = Item::findOrFail($existing->output_item_id);
@@ -26,8 +36,8 @@ class FabricMeasurement
             return $item;
         }
         $item = $source->replicate();
-        $item->sku = 'CUT-PCS-'.$source->id;
-        $item->name = mb_substr($source->name.' / cut pieces', 0, 200);
+        $item->sku = $prefix.$source->id;
+        $item->name = mb_substr($source->name.' / '.$label, 0, 200);
         $item->base_unit_id = $unit->id;
         $item->textile_definition_id = null;
         $item->track_rolls = false;
@@ -39,14 +49,14 @@ class FabricMeasurement
             $spec->save();
         }
         DB::table('fabric_measurement_items')->insert(['source_item_id' => $source->id, 'output_item_id' => $item->id, 'unit_id' => $unit->id]);
-        app(AuditLogger::class)->record('items', $item->id, 'cut_piece_identity_created', null, ['source_item_id' => $source->id, 'unit_id' => $unit->id], $actor);
+        app(AuditLogger::class)->record('items', $item->id, $unitCode === 'PCS' ? 'cut_piece_identity_created' : 'suit_bundle_identity_created', null, ['source_item_id' => $source->id, 'unit_id' => $unit->id], $actor);
 
         return $item->fresh();
     }
 
-    public function isPieceOutput(Item $source, Item $output): bool
+    public function isConvertedOutput(Item $source, Item $output): bool
     {
-        return $source->baseUnit->code === 'M' && $output->baseUnit->code === 'PCS'
+        return $source->baseUnit->code === 'M' && in_array($output->baseUnit->code, ['PCS', 'SET'], true)
             && DB::table('fabric_measurement_items')->where('source_item_id', $source->id)->where('output_item_id', $output->id)->exists();
     }
 }
