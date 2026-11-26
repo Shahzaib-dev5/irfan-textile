@@ -49,4 +49,14 @@ class Item extends CatalogMaster
     {
         return in_array($this->item_type, ['grey_fabric', 'processed_fabric'], true);
     }
+
+    public function displaySku(): string
+    {
+        if ($this->item_type === 'processed_fabric'
+            && preg_match('/^PF-([A-F0-9]{32})$/i', (string) $this->sku, $matches)) {
+            return 'PF-'.strtoupper(substr($matches[1], 0, 8));
+        }
+
+        return (string) $this->sku;
+    }
 }
