@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Accounting\Http\Controllers\DirectVendorBillController;
 use App\Modules\Accounting\Http\Controllers\FinanceController;
 use App\Modules\Accounting\Http\Controllers\FinancialCalendarController;
 use Illuminate\Support\Facades\Route;
@@ -19,6 +20,9 @@ Route::middleware(['auth', 'active.user', 'permission:accounting.finance.view'])
     Route::get('/', [$c, 'index'])->name('index');
     Route::get('/expenses/create', [$c, 'expenseCreate'])->middleware('permission:accounting.finance.post')->name('expenses.create');
     Route::post('/expenses', [$c, 'expenseStore'])->middleware('permission:accounting.finance.post')->name('expenses.store');
+    Route::get('/direct-vendor-bills', [DirectVendorBillController::class, 'index'])->name('direct-vendor-bills.index');
+    Route::get('/direct-vendor-bills/create', [DirectVendorBillController::class, 'create'])->middleware('permission:accounting.finance.post')->name('direct-vendor-bills.create');
+    Route::post('/direct-vendor-bills', [DirectVendorBillController::class, 'store'])->middleware('permission:accounting.finance.post')->name('direct-vendor-bills.store');
     Route::get('/supplier-credits', [$c, 'supplierCredit'])->middleware('permission:accounting.finance.post')->name('supplier-credit');
     Route::post('/supplier-credits', [$c, 'supplierCreditStore'])->middleware('permission:accounting.finance.post')->name('supplier-credit.store');
     Route::get('/create', [$c, 'create'])->name('create');

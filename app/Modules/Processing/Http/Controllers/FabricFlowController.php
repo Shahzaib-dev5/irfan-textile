@@ -32,7 +32,7 @@ class FabricFlowController extends Controller
     public function form(Request $request, ProcessingService $processing, ?ProcessingFabricFlow $flow = null)
     {
         $this->authorize('processing.create');
-        $f = $request->validate(['line' => 'nullable|integer', 'dispatch' => 'nullable|integer']);
+        $f = $request->validate(['line' => 'nullable|integer', 'dispatch' => 'nullable|integer', 'include_incomplete' => 'sometimes|boolean']);
         $kind = $flow?->kind ?? $request->route('flow_kind');
         abort_unless(in_array($kind, ['in', 'out'], true), 404);
         if ($flow?->status === 'posted') {
@@ -62,6 +62,9 @@ class FabricFlowController extends Controller
         $billingUnits = Unit::where('is_active', true)->whereIn('code', ['M', 'PCS', 'SUIT', 'SET', 'THAAN'])->get();
         $canReturnSuitSets = $kind === 'in' && $selectedLine
             && $selectedLine->step->inputItem->baseUnit->code === 'M' && $selectedLine->step->outputItem->baseUnit->code === 'M';
+        if ($canReturnSuitSets && ! $flow && ! empty($f['include_incomplete'])) {
+            $values['return_unit_code'] = 'MIXED';
+        }
 
         return view('module.processing::fabric-form', compact('kind', 'flow', 'values', 'capabilities', 'vendors', 'locations', 'stock', 'dispatchLines', 'selectedLine', 'processing', 'billingUnits', 'canReturnSuitSets'));
     }
@@ -71,6 +74,7 @@ class FabricFlowController extends Controller
         $flow = $service->execute($request->user()->id, $request->validated());
 
         $status = match (true) {
+            ($flow->details['return_unit_code'] ?? null) === 'MIXED' => 'Fabric In confirmed. Suit sets and individual components are in stock.',
             ($flow->details['return_unit_code'] ?? null) === 'SUIT' => 'Fabric In confirmed. Returned suit sets are in stock.',
             (bool) $flow->onward_document_id => 'Processing received and handed directly to the next vendor.',
             default => 'Fabric '.$flow->kind.' confirmed.',

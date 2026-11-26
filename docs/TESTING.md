@@ -1,5 +1,36 @@
 # Testing and validation
 
+## Mixed fabric returns (2026-11-25)
+
+54 feature tests passed across Fabric Flow, Processing, and Physical Suit Stock
+using an isolated database. The mixed-return case checks 23 complete sets and
+two incomplete sets, warehouse lots and set references, meter and loss
+reconciliation, remaining vendor custody, allocated stock value, one vendor
+bill, and idempotent posting. It also receives the late dupatta under the same
+set reference and consumes all four parts to post one finished suit. The
+existing Processing rejection test was updated to expect the current loss
+validation wording.
+The Fabric Out/In browser smoke test passed against generated test HTML, including
+mixed row controls, submitted fields, mobile width, and JavaScript error checks.
+It also verifies that the incomplete-set checkbox is visible as soon as a meter
+dispatch is loaded, selects SUIT when enabled, and preserves complete count and
+retained meters when toggled.
+Four focused feature tests passed for the always-visible checkbox update.
+An authenticated HTTP check against the running local server verified the
+checkbox placement and the link that opens with incomplete sets enabled.
+The 71-module Vite build, Blade compilation, Pint on the new calculation and
+mapping files, and diff checks passed. The additive migration ran locally.
+
+## Direct Vendor Bill (2026-11-25)
+
+Five PHP 8.4 feature tests passed with 79 assertions. The focused suite checks
+multi-line totals and discounts, bill-only/full/partial payment, allocation and
+vendor ledger balance, idempotent retry, rollback on invalid payment, receipt
+independence, and the bill list, detail and PDF endpoints. The PDF skill's visual
+check used the Windows PDF rasterizer to inspect the final one-page A4 sample.
+The additive migration was applied and verified locally. No test bill was posted
+in the work database.
+
 ## Complete suit returns from Fabric In (2026-11-23)
 
 Four PHP 8.4 feature tests passed with 56 assertions. They cover the SUIT

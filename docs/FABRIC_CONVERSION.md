@@ -123,3 +123,49 @@ the received set lot as actual material. The existing Production conversion
 transfers that lot's value into the finished SUIT stock. Existing historical
 Fabric In receipts with linked Production reports retain their links.
 Existing documents, measurement mappings and lot tables support the flow.
+
+## Complete suits and loose components on one receipt
+
+Load an outstanding meter-based dispatch and tick **Include incomplete sets**
+above the quantity fields. The form selects SUIT and the company warehouse.
+Enter the complete suit count and their total retained meters. Add one row per
+incomplete set, enter the retained meters of each received component, and leave
+missing components blank. A bazu pair counts as one component. Each row supports
+an optional set reference and records at least one received and one missing
+component. One receipt supports up to 30 incomplete set rows.
+
+For example, enter 23 complete suits with 48 M retained, plus Set A with front,
+back and bazu and Set B with back, dupatta and bazu. If the six received pieces
+retain 6 M and actual loss is 6 M, close 60 M. A 100 M dispatch then has 40 M
+still in vendor custody. Confirmation posts one lot of 23 SET and six PCS lots
+using the relevant component items. The receipt displays the lots and which
+components were missing at the time of receipt. Save for later leaves custody
+and inventory untouched until confirmation.
+
+Keep meters for expected follow-up parts open with the vendor and enter only
+actual loss in the Loss field. When a part comes back against remaining custody,
+add another mixed receipt with zero complete suits and reuse the set reference.
+That creates a separate receipt and keeps the original inspection record intact.
+After quality release, use Ready Suit Stock to consume complete sets or select
+the actual component lots for the finished article. The operator matches loose
+components by item and set reference.
+
+The receipt records one billable quantity for the entire return. SUIT and SET
+rates default to the complete count and exclude incomplete sets. Meter rates use
+retained meters or meters closed before shrinkage for dyeing. For another unit,
+enter the inspected billable quantity and evidence. The service accrual is billed
+through the existing vendor bill flow and allocated across the stock lots based
+on retained meters. Material and loss are reconciled against the source dispatch.
+
+The additive `2026_11_25_000002_add_fabric_return_component_items` migration
+maps each processed meter variant and component code to its dedicated PCS item.
+Stock and costing use existing receipt lines, lots, FIFO layers and journal entries.
+Existing Fabric In, processing receipt, and vendor bill routes handle the change.
+
+`MixedFabricReturn`, `FabricFlowService`, `FabricMeasurement` and
+`ProcessingService` prepare and post the transaction. The Fabric Flow request,
+controller and receipt views capture and display measurements, and the Ready
+Suit Stock material picker shows the lot's set reference. Validation results are
+recorded in [Testing](TESTING.md).
+
+Suggested commit `feat(processing): support mixed suit and component returns`.

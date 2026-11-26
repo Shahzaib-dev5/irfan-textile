@@ -5,6 +5,7 @@
     $links = collect([
         ['Supplier bill', 'purchasing.bills.index', 'purchasing.documents.view'],
         ['Vendor bill', 'processing.bills.index', 'processing.documents.view'],
+        ['Direct Vendor Bill', 'finance.direct-vendor-bills.index', 'accounting.finance.view'],
     ])->filter(fn ($link) => $user->hasPermissionTo($link[2]));
 @endphp
 

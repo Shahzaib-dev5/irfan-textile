@@ -215,6 +215,30 @@ Processing vendor bills screens according to the user's module permissions.
 The bill list shortcuts are grouped in Finance. The source receipt pages still
 offer their matched bill creation actions.
 
+### Direct Vendor Bill
+
+**Finance > Textile bill > Direct Vendor Bill** lists bills for services
+recorded directly in Finance. Create a bill using an active vendor and one or
+more service lines. Each line records a fabric component, quantity in the
+configured service unit, PKR rate, optional line discount and description. The
+server calculates the net amount for each line and the bill total. A supplied
+invoice reference is unique per vendor for this workflow. If due date is blank,
+the bill date is used.
+
+Confirm debits Direct vendor services and credits the existing supplier payable
+account for the vendor. Pay now is optional and can apply a full or partial cash
+or bank payment to the bill in the same transaction. The existing payment voucher
+and settlement records appear in the vendor ledger. The detail page and PDF
+show the service lines, linked pay-now voucher and current outstanding amount.
+The bill has no warehouse or processing receipt link. Use the existing Finance
+reversal flow for corrections. An actual payment has its own voucher and
+reversal, and reversing a bill unwinds allocations without returning cash.
+
+Migration `2026_11_25_000001_add_direct_vendor_bills.php` adds
+`direct_vendor_bills`, `direct_vendor_bill_lines`, document type `DVB`, and
+expense account `5122` plus its posting mapping. Existing rows are preserved.
+Run the migration before using the menu on another installation.
+
 Six new permissions: finance view, post, configure, opening, reverse and reconcile
 under `accounting.finance.*`. Existing calendar permissions are separate.
 FinanceSetupSeeder attaches accounting permissions to the existing super-admin

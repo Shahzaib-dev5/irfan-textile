@@ -85,7 +85,15 @@ class FabricFlowService
         unset($d['intent']);
         // Form submissions include blank optional fields. Canonicalize for saved-entry confirmation.
         $d = array_filter($d, fn ($v) => $v !== null && $v !== '');
-        $d = array_map(fn ($v) => (string) $v, $d);
+        if (isset($d['incomplete_sets'])) {
+            $d['incomplete_sets'] = array_values(array_map(function (array $set): array {
+                $set = array_map('strval', array_filter($set, fn ($v) => $v !== null && $v !== ''));
+                ksort($set);
+
+                return $set;
+            }, $d['incomplete_sets']));
+        }
+        $d = array_map(fn ($v) => is_array($v) ? $v : (string) $v, $d);
         ksort($d);
         $hash = hash('sha256', json_encode($d, JSON_THROW_ON_ERROR));
 
@@ -197,6 +205,11 @@ class FabricFlowService
             }
         }
         $d = array_replace($specs, $d);
+        if (($d['return_unit_code'] ?? null) === 'MIXED') {
+            $receipt = app(MixedFabricReturn::class)->confirm($actor, $line, $d, $this->key($d['request_key'], 'receipt'));
+
+            return [$receipt, null];
+        }
         $transfer = $d['destination'] === 'vendor';
         $completeSuits = ($d['return_unit_code'] ?? null) === 'SUIT';
         if ($completeSuits) {

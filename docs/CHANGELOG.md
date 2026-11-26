@@ -1,5 +1,17 @@
 # Changelog
 
+## Mixed fabric returns (2026-11-25)
+
+Added complete suits and incomplete component rows to the same Fabric In
+receipt, with distinct stock lots, set references and one billable quantity.
+The **Include incomplete sets** checkbox appears above quantities when a
+meter-based dispatch is loaded.
+
+## Direct Vendor Bill (2026-11-25)
+
+Added direct vendor service billing to Finance with multiple lines, discounts,
+optional cash or bank payment, vendor ledger posting, and bill detail/PDF.
+
 ## Complete suit returns from Fabric In (2026-11-23)
 
 Added the SUIT return unit for complete sets. Fabric In records processed sets,

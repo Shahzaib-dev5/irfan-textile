@@ -1,5 +1,21 @@
 # Project state and phase completion reports
 
+## Mixed fabric returns (2026-11-25)
+
+Fabric In allows one accepted meter dispatch to return complete sets and loose
+components together. The receipt records missing parts by set and posts SET and
+PCS lots together with one billable quantity. Ready Suit Stock consumes released
+lots when a finished article is selected. The additive component item mapping
+migration is applied locally. See [Fabric conversion](FABRIC_CONVERSION.md).
+
+## Direct Vendor Bill (2026-11-25)
+
+Finance can enter multiple direct vendor service lines and optionally confirm a
+full or partial cash or bank payment on the same screen. The bill uses the vendor
+subledger, the existing Finance payment and settlement path, and the shared PDF
+renderer. Inventory is outside this flow. Bill tables and the DVB document type
+are additive and the migration is applied locally. See [Accounting and Finance](ACCOUNTING_FINANCE.md).
+
 ## Complete suit returns from Fabric In (2026-11-23)
 
 Fabric In receives complete suit sets from a meter dispatch before the finished

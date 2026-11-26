@@ -284,7 +284,7 @@ class FinanceService
     private function reverse(int $actor, Document $doc, array $data): void
     {
         $original = Document::with('type', 'journal.lines')->lockForUpdate()->findOrFail($data['source_document_id']);
-        if ($original->status !== 'posted' || $original->type->module_code !== 'accounting' || $original->reversal_of_document_id || ! in_array($original->type->code, ['finance_journal', 'finance_cash_journal', 'finance_opening', 'finance_payment', 'finance_receipt', 'finance_settlement', 'finance_supplier_credit'])) {
+        if ($original->status !== 'posted' || $original->type->module_code !== 'accounting' || $original->reversal_of_document_id || ! in_array($original->type->code, ['finance_journal', 'finance_cash_journal', 'finance_opening', 'finance_payment', 'finance_receipt', 'finance_settlement', 'finance_supplier_credit', 'finance_direct_vendor_bill'])) {
             G::fail('Reverse a posted finance voucher once. Operational stock/sales corrections use their source workflows.');
         }
         if ($original->type->code === 'finance_settlement' && SettlementBatch::findOrFail($original->id)->settlement_kind !== 'apply') {

@@ -87,7 +87,7 @@ class ProcessingTest extends TestCase
         $dispatch = $this->dispatch($this->job(), $this->position($this->opening()));
 
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Issued quantity closed must equal returned output plus normal and abnormal loss.');
+        $this->expectExceptionMessage('Issued quantity closed must equal returned output plus loss.');
 
         $this->processingReceipt($dispatch, '60', '54', false, [
             'normal_loss_quantity' => '4',

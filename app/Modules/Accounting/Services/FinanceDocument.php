@@ -6,6 +6,7 @@ use App\Models\BankAccount;
 use App\Models\BankReconciliation;
 use App\Models\BankReconciliationMatch;
 use App\Models\Company;
+use App\Models\DirectVendorBill;
 use App\Models\Document;
 use App\Models\LedgerAccount;
 use App\Models\Party;
@@ -23,6 +24,9 @@ class FinanceDocument
     {
         abort_unless(app(FinancePolicy::class)->view(auth()->user(), $document), 403);
         $document->load('journal.lines.account', 'journal.lines.party', 'type');
+        if ($document->type->code === 'finance_direct_vendor_bill') {
+            return $this->directVendorBill($document);
+        }
         $columns = ['Account', 'Party / description', 'Debit PKR', 'Credit PKR'];
         $rows = [];
         $total = null;
@@ -57,5 +61,34 @@ class FinanceDocument
         }
 
         return ['document' => $document, 'module' => 'accounting', 'kind' => 'finance', 'company' => Company::find(1), 'logo' => app(TransactionDocument::class)->logo(), 'title' => FinanceVoucherLabel::forCode($document->type->code, $document->type->name), 'meta' => $meta, 'columns' => $columns, 'rows' => $rows, 'total' => $total, 'notes' => ($document->journal?->description ?? $document->reason ?? 'Allocation / reconciliation evidence.').' | Journal debit total equals credit total. No payment is implied by an invoice alone.'];
+    }
+
+    private function directVendorBill(Document $document): array
+    {
+        $bill = DirectVendorBill::with('vendor.party', 'lines')->findOrFail($document->id);
+        $summary = app(DirectVendorBilling::class)->summary($document);
+        $payment = $summary['payment'];
+        $meta = [
+            'Vendor' => $bill->vendor->party->legal_name,
+            'Bill date' => $document->document_date->format('d M Y'),
+            'Due date' => $bill->due_on->format('d M Y'),
+            'Vendor reference' => $bill->reference,
+            'Pay now voucher' => $payment ? $payment->number.' / PKR '.$summary['paidNow'].' ('.$payment->status.')' : null,
+            'Outstanding (PKR)' => $summary['outstanding'],
+        ];
+        $columns = ['Service / component', 'Quantity', 'Rate PKR', 'Discount PKR', 'Net PKR'];
+        $rows = $bill->lines->map(fn ($line) => [
+            $line->service_name."\n".$line->fabric_component.($line->description ? "\n".$line->description : ''),
+            rtrim(rtrim($line->quantity, '0'), '.').' '.$line->unit_code,
+            rtrim(rtrim($line->unit_price_pkr, '0'), '.'),
+            $line->discount_pkr,
+            $line->net_pkr,
+        ])->all();
+
+        return compact('document', 'meta', 'columns', 'rows') + [
+            'module' => 'accounting', 'kind' => 'direct_vendor_bill', 'company' => Company::find(1),
+            'logo' => app(TransactionDocument::class)->logo(), 'title' => 'Direct Vendor Bill',
+            'total' => $bill->total_pkr, 'notes' => $document->status === 'reversed' ? $document->reason : null,
+        ];
     }
 }

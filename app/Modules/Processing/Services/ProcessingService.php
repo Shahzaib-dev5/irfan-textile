@@ -194,11 +194,14 @@ class ProcessingService
         return $p;
     }
 
-    public function save(int $actor, array $input): Document
+    public function save(int $actor, array $input, bool $mixedReturn = false): Document
     {
-        return $this->transaction($actor, 'processing.documents.manage', function () use ($actor, $input) {
+        return $this->transaction($actor, 'processing.documents.manage', function () use ($actor, $input, $mixedReturn) {
             $d = validator($input, ['manufacturing_batch_document_id' => 'nullable|integer|exists:manufacturing_batches,document_id', 'kind' => 'required|in:job,dispatch,receipt,bill', 'document_date' => 'required|date_format:Y-m-d', 'idempotency_key' => 'required|uuid', 'processing_route_version_id' => 'required_if:kind,job|nullable|integer', 'planned_input_quantity' => 'required_if:kind,job|nullable|numeric|gt:0', 'required_by' => 'nullable|date_format:Y-m-d', 'instructions' => 'nullable|string|max:2000', 'processing_job_document_id' => 'required_if:kind,dispatch,receipt|nullable|integer', 'vendor_party_role_id' => 'required_unless:kind,job|nullable|integer', 'contractor_reference' => 'nullable|string|max:100', 'remarks' => 'nullable|string|max:1000', 'supplier_invoice_number' => 'required_if:kind,bill|nullable|string|max:100', 'supplier_invoice_date' => 'required_if:kind,bill|nullable|date_format:Y-m-d|before_or_equal:document_date', 'due_on' => 'required_if:kind,bill|nullable|date_format:Y-m-d|after_or_equal:supplier_invoice_date', 'bill_adjustment_pkr' => ['nullable', 'prohibited_unless:kind,bill', 'regex:/^[+-]?\d{1,16}(?:\.\d{1,4})?$/D'], 'lines' => 'required|array|min:1|max:100', 'lines.*' => 'required|array'])->validate();
             $d['lines'] = array_values($d['lines']);
+            if ($mixedReturn) {
+                $d['mixed_return'] = true;
+            }
             $hash = hash('sha256', json_encode($d, JSON_THROW_ON_ERROR));
             $existing = Document::where('idempotency_key', $d['idempotency_key'])->first();
             if ($existing) {
@@ -341,6 +344,7 @@ class ProcessingService
     private function saveReceipt(Document $doc, array $d): void
     {
         $h = $this->execution($doc, $d, 'receipt');
+        $mixedReturn = $d['mixed_return'] ?? false;
         foreach ($d['lines'] as $i => $l) {
             validator($l, ['processing_dispatch_line_id' => 'required|integer', 'disposition' => 'required|in:accepted,rejected', 'source_quantity' => 'required|numeric|gt:0', 'output_quantity' => 'required|numeric|gt:0', 'normal_loss_quantity' => 'nullable|numeric|min:0', 'abnormal_loss_quantity' => 'nullable|numeric|min:0', 'accepted_service_quantity' => 'nullable|numeric|min:0', 'receiving_location_id' => 'required|integer', 'lot_number' => 'required|string|max:80|unique:stock_lots,lot_number', 'roll_number' => 'nullable|string|max:80|unique:fabric_rolls,roll_number', 'quality_status' => 'required|in:pending,released,held,rejected'])->validate();
             $dispatch = ProcessingDispatchLine::with('dispatch.document')->findOrFail($l['processing_dispatch_line_id']);
@@ -349,7 +353,9 @@ class ProcessingService
             }
             $s = $this->step($dispatch->processing_job_step_id, $h->processing_job_document_id, $h->vendor_party_role_id);
             $item = $l['disposition'] === 'accepted' ? $s->outputItem : $s->inputItem;
-            if ($l['disposition'] === 'accepted' && ($l['return_unit_code'] ?? '') === 'PCS' && $item->baseUnit->code !== 'PCS') {
+            if ($mixedReturn && isset($l['component_code'])) {
+                $item = app(FabricMeasurement::class)->component($item, $doc->created_by, $l['component_code']);
+            } elseif ($l['disposition'] === 'accepted' && ($l['return_unit_code'] ?? '') === 'PCS' && $item->baseUnit->code !== 'PCS') {
                 $item = app(FabricMeasurement::class)->pieces($item, $doc->created_by);
             }
             if ($l['disposition'] === 'accepted' && ($l['return_unit_code'] ?? '') === 'SET' && ! empty($l['complete_suit_bundle'])) {
@@ -393,6 +399,11 @@ class ProcessingService
                 if (bccomp($normal, '0', 6) || bccomp($abnormal, '0', 6) || bccomp($source, $out, 6) || bccomp((string) ($l['accepted_service_quantity'] ?? 0), '0', 6)) {
                     Guard::fail('Rejected returns preserve the input item and cannot include charges or loss.');
                 }
+            } elseif ($mixedReturn) {
+                $service = D::input($l['accepted_service_quantity'] ?? '0');
+                if (bccomp($service, bcadd($service, '0', min(6, $billingUnit->decimal_places)), 6)) {
+                    Guard::fail('Service quantity exceeds billing-unit precision.');
+                }
             } else {
                 if ($actualLoss && $billingUnit->code === 'M' && $s->inputItem->baseUnit->code === 'M' && str_contains(strtolower($s->service->code), 'dyeing')) {
                     $service = $source;
@@ -428,7 +439,8 @@ class ProcessingService
             }
             $charge = $this->money(D::round(bcmul($service, $receiptRate, 18)));
             $location = $this->location($l['receiving_location_id'], $this->handoverCustodian);
-            $lot = StockLot::create(['item_id' => $item->id, 'lot_number' => $l['lot_number'], 'origin_document_id' => $doc->id, 'quality_status' => $l['quality_status']]);
+            $lot = StockLot::create(['item_id' => $item->id, 'lot_number' => $l['lot_number'], 'origin_document_id' => $doc->id, 'quality_status' => $l['quality_status']]
+                + ($mixedReturn && isset($l['group_reference']) ? ['external_lot_reference' => $l['group_reference']] : []));
             $roll = null;
             if ($item->track_rolls) {
                 if (empty($l['roll_number'])) {
@@ -533,12 +545,12 @@ class ProcessingService
     }
 
     /** Failure rolls back the preparation as well as all posting effects. */
-    public function confirm(int $actor, array $input): Document
+    public function confirm(int $actor, array $input, bool $mixedReturn = false): Document
     {
         validator($input, ['kind' => 'required|in:job,dispatch,receipt,bill'])->validate();
 
-        return $this->transaction($actor, self::PERMISSIONS[$input['kind']], function () use ($actor, $input) {
-            $doc = $this->save($actor, $input)->fresh();
+        return $this->transaction($actor, self::PERMISSIONS[$input['kind']], function () use ($actor, $input, $mixedReturn) {
+            $doc = $this->save($actor, $input, $mixedReturn)->fresh();
             $key = (string) Uuid::uuid5(Uuid::NAMESPACE_URL, 'textile:processing:confirm:'.$input['idempotency_key']);
 
             return $this->post($actor, $doc->id, $key, $doc->lock_version);
@@ -735,6 +747,13 @@ class ProcessingService
         }
         $charge = '0.0000';
         $loss = '0.0000';
+        $draft = AuditEvent::where('document_id', $doc->id)->where('action', 'processing_draft_created')->first();
+        $allocatedCharges = ($draft?->after_json['input']['mixed_return'] ?? false)
+            ? MixedFabricReturn::split(
+                $h->lines->reduce(fn ($sum, $line) => bcadd($sum, $line->service_accrual_pkr, 4), '0.0000'),
+                $h->lines->pluck('output_source_equivalent_quantity', 'id')->all(),
+                4,
+            ) : [];
         foreach ($h->lines as $l) {
             $dispatch = ProcessingDispatchLine::with('dispatch.document')->lockForUpdate()->findOrFail($l->processing_dispatch_line_id);
             $s = $this->step($l->processing_job_step_id, $h->processing_job_document_id, $h->vendor_party_role_id);
@@ -756,7 +775,7 @@ class ProcessingService
                 Guard::fail('Abnormal loss requires the configured expense account; refresh this draft.');
             }
             $abnormal = bccomp($l->abnormal_loss_quantity, '0', 6) > 0 ? D::round(bcdiv(bcmul($cost, $l->abnormal_loss_quantity, 18), $l->source_quantity, 12)) : '0.0000';
-            $outputCost = bcadd(bcsub($cost, $abnormal, 4), $l->service_accrual_pkr, 4);
+            $outputCost = bcadd(bcsub($cost, $abnormal, 4), $allocatedCharges[$l->id] ?? $l->service_accrual_pkr, 4);
             $to = $this->stock->movement($doc, $l->output_stock_position_id, $l->output_quantity, 'processing');
             $outLayer = $this->stock->receipt($doc, $to, $l->output_quantity, $outputCost, $layer->fifo_date->format('Y-m-d'));
             if (bccomp($l->abnormal_loss_quantity, '0', 6) > 0) {

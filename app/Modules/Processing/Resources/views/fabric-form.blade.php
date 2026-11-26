@@ -8,9 +8,13 @@
 @if($errors->any())<div role="alert" class="mb-5 rounded-xl border border-red-300 bg-red-50 p-4 text-sm">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
 @if($kind==='in' && !$flow)
 <form method="GET" action="{{ route('processing.fabric.in') }}" class="mb-5 rounded-xl border border-line bg-white p-5"><label class="text-sm">Outstanding Fabric Out / vendor / service<select required name="line" class="my-2 block w-full rounded-lg border border-line px-3 py-2"><option value="">Choose fabric to receive</option>@foreach($dispatchLines as $line)<option value="{{ $line->id }}" @selected($selectedLine?->id===$line->id)>{{ $line->dispatch->vendor->role->party->legal_name }} / {{ $line->dispatch->document->number }} line {{ $line->line_no }} / {{ $line->step->service->name }} / {{ $processing->outstanding($line) }} {{ $line->step->inputItem->baseUnit->code }} outstanding</option>@endforeach</select></label><button class="rounded-lg border border-line px-4 py-2 text-sm">Load fabric</button></form>
+@unless($selectedLine)
+<p class="mb-5 text-sm text-slate-500">Load a meter-based dispatch to receive complete suits and incomplete sets together.</p>
+@endunless
 @endif
 @if($kind==='out' || $selectedLine)
-<form method="POST" action="{{ route('processing.fabric.store') }}" class="space-y-5" x-data="{date:@js(old('document_date',$values['document_date']??App\Modules\Inventory\Services\InventoryGuard::businessDate())),destination:@js(old('destination',$values['destination']??'warehouse')),cutting:@js((bool)old('cut_before_dispatch',$values['cut_before_dispatch']??false)),returnUnit:@js(old('return_unit_code',$values['return_unit_code']??$selectedLine?->step->outputItem->baseUnit->code??'M')),disposition:@js(old('disposition',$values['disposition']??'accepted'))}">
+@php($initialReturnUnit = old('return_unit_code', $values['return_unit_code'] ?? $selectedLine?->step->outputItem->baseUnit->code ?? 'M'))
+<form method="POST" action="{{ route('processing.fabric.store') }}" class="space-y-5" x-data="{date:@js(old('document_date',$values['document_date']??App\Modules\Inventory\Services\InventoryGuard::businessDate())),destination:@js(old('destination',$values['destination']??'warehouse')),cutting:@js((bool)old('cut_before_dispatch',$values['cut_before_dispatch']??false)),returnUnit:@js($initialReturnUnit),disposition:@js(old('disposition',$values['disposition']??'accepted'))}">
 @csrf
 <input type="hidden" name="kind" value="{{ $kind }}"><input type="hidden" name="request_key" value="{{ old('request_key',$values['request_key']??(string)Illuminate\Support\Str::uuid()) }}">
 <section class="rounded-xl border border-line bg-white p-5"><label class="text-sm">Date<input type="date" required name="document_date" x-model="date" class="mt-1 block rounded-lg border border-line px-3 py-2"></label></section>
@@ -33,6 +37,16 @@
 @else
 <input type="hidden" name="processing_dispatch_line_id" value="{{ $selectedLine->id }}">
 <section class="rounded-xl border border-line bg-white p-5 text-sm"><p class="font-semibold">{{ $selectedLine->dispatch->vendor->role->party->legal_name }} / {{ $selectedLine->step->service->name }}</p><p class="mt-2">Expected result: {{ $selectedLine->step->outputItem->name }}</p><p>Outstanding: {{ $processing->outstanding($selectedLine) }} {{ $selectedLine->step->inputItem->baseUnit->code }} · {{ $selectedLine->step->rate_pending?'Rate pending':'Agreed rate: PKR '.$selectedLine->step->agreed_unit_rate_pkr.' / '.$selectedLine->step->billingUnit->code }}</p></section>
+@if($canReturnSuitSets)
+<div class="rounded-xl border border-brand bg-slate-50 p-4">
+    <label class="flex items-center gap-3 text-sm font-semibold">
+        <input id="fabric-include-incomplete" type="checkbox" @checked($initialReturnUnit==='MIXED') :checked="returnUnit==='MIXED'" :disabled="disposition==='rejected'" aria-controls="fabric-incomplete-sets"
+            @change="returnUnit=$event.target.checked?'MIXED':'SUIT'; destination='warehouse'">
+        Include incomplete sets
+    </label>
+    <p class="mt-1 text-xs text-slate-500">Receive complete suits and loose front, back, dupatta or bazu pieces together.</p>
+</div>
+@endif
 <section class="grid gap-4 rounded-xl border border-line bg-white p-5 md:grid-cols-2">
 <label class="text-sm">Quantity being closed ({{ $selectedLine->step->inputItem->baseUnit->code }})<input required type="number" min="0.000001" step="0.000001" name="source_quantity" value="{{ old('source_quantity',$values['source_quantity']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
 @if($flow && !array_key_exists('loss_quantity',$values))
@@ -43,14 +57,37 @@
 @else
 <label class="text-sm">Loss ({{ $selectedLine->step->inputItem->baseUnit->code }})<input required type="number" min="0" step="0.000001" name="loss_quantity" value="{{ old('loss_quantity',$values['loss_quantity']??'0') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
 @endif
-<label class="text-sm">Returned stock unit<select name="return_unit_code" x-model="returnUnit" @change="if(returnUnit==='SUIT') destination='warehouse'" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"><option value="{{ $selectedLine->step->outputItem->baseUnit->code }}">{{ $selectedLine->step->outputItem->baseUnit->code }}</option>@if($selectedLine->step->inputItem->baseUnit->code==='M' && $selectedLine->step->outputItem->baseUnit->code!=='PCS')<option value="PCS" :disabled="disposition==='rejected'">PCS / cut pieces</option>@endif @if($canReturnSuitSets)<option value="SUIT" :disabled="disposition==='rejected'">SUIT / complete suit</option>@endif</select></label>
-<label class="text-sm">Actual returned quantity (<span x-text="returnUnit"></span>)<input required type="number" :min="returnUnit==='M'?'0.000001':'1'" :step="returnUnit==='M'?'0.000001':'1'" name="output_quantity" value="{{ old('output_quantity',$values['output_quantity']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
-<p x-cloak x-show="returnUnit==='SUIT'" class="text-xs text-slate-500 md:col-span-2">One suit means a complete set of front, back, dupatta and bazu. You can add the finished article later in Ready Suit Stock.</p>
+<input type="hidden" name="return_unit_code" :value="returnUnit" value="{{ $initialReturnUnit }}">
+<label class="text-sm">Returned stock unit
+    <select id="fabric-return-stock-unit" :value="returnUnit==='MIXED'?'SUIT':returnUnit" @change="returnUnit=$event.target.value; if(returnUnit==='SUIT') destination='warehouse'" class="mt-1 block w-full rounded-lg border border-line px-3 py-2">
+        <option value="{{ $selectedLine->step->outputItem->baseUnit->code }}">{{ $selectedLine->step->outputItem->baseUnit->code }}</option>
+        @if($selectedLine->step->inputItem->baseUnit->code==='M' && $selectedLine->step->outputItem->baseUnit->code!=='PCS')
+        <option value="PCS" :disabled="disposition==='rejected'">PCS / cut pieces</option>
+        @endif
+        @if($canReturnSuitSets)
+        <option value="SUIT" :disabled="disposition==='rejected'">SUIT / complete suit</option>
+        @endif
+    </select>
+</label>
+<label class="text-sm">
+    <span x-text="['SUIT','MIXED'].includes(returnUnit)?'Complete suits':'Actual returned quantity ('+returnUnit+')'"></span>
+    <input required type="number" :name="returnUnit==='MIXED'?'complete_suit_quantity':'output_quantity'" :min="returnUnit==='MIXED'?'0':(returnUnit==='M'?'0.000001':'1')" :step="returnUnit==='M'?'0.000001':'1'"
+        value="{{ $initialReturnUnit==='MIXED' ? old('complete_suit_quantity',$values['complete_suit_quantity']??'') : old('output_quantity',$values['output_quantity']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2">
+    <span x-cloak x-show="returnUnit==='MIXED'" class="text-xs text-slate-500">Enter 0 when you received only loose parts.</span>
+</label>
 @foreach(['product_variant_id','complete_suit_components'] as $legacyField)
 @isset($values[$legacyField])<input type="hidden" name="{{ $legacyField }}" value="{{ $values[$legacyField] }}">@endisset
 @endforeach
 @if($selectedLine->step->inputItem->baseUnit->code==='M')
-<fieldset x-cloak x-show="['PCS','SUIT'].includes(returnUnit)" :disabled="!['PCS','SUIT'].includes(returnUnit)"><label class="text-sm">Actual meters retained in <span x-text="returnUnit==='SUIT'?'complete suits':'returned pieces'"></span><input :required="['PCS','SUIT'].includes(returnUnit)" type="number" min="0.000001" step="0.000001" name="output_source_equivalent_quantity" value="{{ old('output_source_equivalent_quantity',$values['output_source_equivalent_quantity']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label></fieldset>
+<fieldset x-cloak x-show="['PCS','SUIT','MIXED'].includes(returnUnit)" :disabled="!['PCS','SUIT','MIXED'].includes(returnUnit)">
+    <label class="text-sm">Actual meters retained in <span x-text="returnUnit==='PCS'?'returned pieces':'complete suits'"></span>
+        <input :required="returnUnit!=='MIXED'" type="number" :min="returnUnit==='MIXED'?'0':'0.000001'" step="0.000001" :name="returnUnit==='MIXED'?'complete_suit_meters':'output_source_equivalent_quantity'"
+            value="{{ $initialReturnUnit==='MIXED' ? old('complete_suit_meters',$values['complete_suit_meters']??'') : old('output_source_equivalent_quantity',$values['output_source_equivalent_quantity']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2">
+    </label>
+</fieldset>
+@endif
+@if($canReturnSuitSets)
+@include('module.processing::mixed-return-fields')
 @endif
 <p class="text-xs text-slate-500 md:col-span-2">Quantity closed = retained source quantity + loss. For pieces returned against meters, enter actual retained meters separately. The remaining source quantity stays with the vendor.</p>
 <fieldset x-show="disposition==='accepted'" :disabled="disposition!=='accepted'" class="grid gap-4 md:col-span-2 md:grid-cols-2">
@@ -59,8 +96,8 @@
 <p class="text-xs text-slate-500 md:col-span-2">This receipt records its own actual rate. Enter 0 only for an explicitly free service.</p>
 </fieldset>
 <label class="text-sm">Laat reference<input required maxlength="80" name="laat_reference" value="{{ old('laat_reference',$values['laat_reference']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
-<label class="text-sm">Actual component count (for example 66 dupattas)<input type="number" min="1" step="1" name="component_count" value="{{ old('component_count',$values['component_count']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
-<label class="text-sm">Billable quantity (in the selected rate unit)<input type="number" min="0" step="0.000001" name="accepted_service_quantity" value="{{ old('accepted_service_quantity',$values['accepted_service_quantity']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"><span class="text-xs text-slate-500">For dyeing billed per meter, leave blank to use the meters being closed before shrinkage. When returning and billing complete suits, leave blank to use the suit count. For other services, leave blank when the rate unit matches returned stock. Otherwise enter the inspected billable quantity.</span></label>
+<label x-show="returnUnit!=='MIXED'" class="text-sm">Actual component count (for example 66 dupattas)<input :disabled="returnUnit==='MIXED'" type="number" min="1" step="1" name="component_count" value="{{ old('component_count',$values['component_count']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
+<label class="text-sm">Billable quantity (in the selected rate unit)<input type="number" min="0" step="0.000001" name="accepted_service_quantity" value="{{ old('accepted_service_quantity',$values['accepted_service_quantity']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"><span x-show="returnUnit==='MIXED'" class="text-xs text-slate-500">Enter the billable quantity once. Meter billing uses measured meters, and suit billing defaults to complete suits only. For other units, enter the inspected billable quantity and notes.</span><span x-show="returnUnit!=='MIXED'" class="text-xs text-slate-500">For dyeing billed per meter, leave blank to use the meters being closed before shrinkage. When returning and billing complete suits, leave blank to use the suit count. For other services, leave blank when the rate unit matches returned stock. Otherwise enter the inspected billable quantity.</span></label>
 <label class="text-sm">Result<select x-model="disposition" @change="if(disposition==='rejected') returnUnit=@js($selectedLine->step->inputItem->baseUnit->code)" name="disposition" class="mt-1 block w-full rounded-lg border border-line px-3 py-2">@foreach(['accepted'=>'Accepted processing','rejected'=>'Returned unchanged / rejected'] as $v=>$label)<option value="{{ $v }}" @selected(old('disposition',$values['disposition']??'accepted')===$v)>{{ $label }}</option>@endforeach</select></label>
 <label class="text-sm">Quality<select name="quality_status" class="mt-1 block w-full rounded-lg border border-line px-3 py-2">@foreach(['pending'=>'Pending inspection','released'=>'Inspected and released','held'=>'Held','rejected'=>'Rejected'] as $v=>$label)<option value="{{ $v }}" @selected(old('quality_status',$values['quality_status']??'pending')===$v)>{{ $label }}</option>@endforeach</select></label>
 @if($selectedLine->step->outputItem->track_rolls)<label class="text-sm">New returned roll number<input :required="returnUnit==='M'" :disabled="returnUnit!=='M'" name="roll_number" maxlength="80" value="{{ old('roll_number',$values['roll_number']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>@endif
@@ -74,7 +111,7 @@
 <p class="text-xs text-slate-500 md:col-span-2">Use the cutting or returned-stock fields for actual meter-to-piece conversion. Component counts describe the batch. Complete suit stock is posted through Production.</p>
 </section>
 @if($kind==='in')
-<section class="space-y-4 rounded-xl border border-line bg-white p-5"><label class="text-sm">Where did this fabric go?<select name="destination" x-model="destination" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"><option value="warehouse">Our warehouse</option><option value="vendor" :disabled="returnUnit==='SUIT'">Directly to another vendor</option></select></label>
+<section class="space-y-4 rounded-xl border border-line bg-white p-5"><label class="text-sm">Where did this fabric go?<select name="destination" x-model="destination" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"><option value="warehouse">Our warehouse</option><option value="vendor" :disabled="['SUIT','MIXED'].includes(returnUnit)">Directly to another vendor</option></select></label>
 <fieldset x-show="destination==='warehouse'" :disabled="destination!=='warehouse'"><x-erp.main-warehouse-field name="receiving_location_id" :value="$values['receiving_location_id'] ?? null" /></fieldset>
 <fieldset x-cloak x-show="destination==='vendor'" :disabled="destination!=='vendor'" class="space-y-4"><p class="text-sm text-slate-600">Confirm only after the next vendor has received the fabric. Accepted, inspected and released output moves directly between vendors; no warehouse receipt is created.</p>@include('module.processing::fabric-vendor',['next'=>true])</fieldset>
 </section>

@@ -133,7 +133,14 @@ class FinanceController extends Controller
         $reconciliation = BankReconciliation::find($document->id);
         $matches = BankReconciliationMatch::where('document_id', $document->id)->get();
 
-        return view('module.accounting::finance.show', compact('document', 'allocations', 'reconciliation', 'matches'));
+        $directVendorBill = null;
+        $directVendorSummary = null;
+        if ($document->type->code === 'finance_direct_vendor_bill') {
+            $directVendorBill = \App\Models\DirectVendorBill::with('vendor.party', 'lines')->findOrFail($document->id);
+            $directVendorSummary = app(\App\Modules\Accounting\Services\DirectVendorBilling::class)->summary($document);
+        }
+
+        return view('module.accounting::finance.show', compact('document', 'allocations', 'reconciliation', 'matches', 'directVendorBill', 'directVendorSummary'));
     }
 
     public function accounts(Request $request)

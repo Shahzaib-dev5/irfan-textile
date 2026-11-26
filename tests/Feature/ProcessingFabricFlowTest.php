@@ -224,6 +224,94 @@ class ProcessingFabricFlowTest extends TestCase
         $this->assertSame('40.000000', $this->processing->outstanding($receipt->dispatchLine));
     }
 
+    public function test_mixed_return_posts_component_lots_and_one_billable_quantity(): void
+    {
+        $service = app(FabricFlowService::class);
+        $embroidery = VendorService::create([
+            'vendor_party_role_id' => $this->vendor->id,
+            'processing_service_id' => ProcessingService::where('code', 'embroidery')->value('id'),
+            'is_active' => true,
+        ]);
+        $out = $service->execute($this->admin->id, array_replace($this->outData(), [
+            'vendor_service_id' => $embroidery->id, 'component_type' => 'Suit',
+        ]));
+        $input = array_replace($this->inData($out), [
+            'return_unit_code' => 'MIXED', 'source_quantity' => '60', 'loss_quantity' => '6',
+            'complete_suit_quantity' => '23', 'complete_suit_meters' => '48', 'component_type' => 'Suit',
+            'actual_unit_rate_pkr' => '2', 'actual_billing_unit_id' => Unit::where('code', 'SUIT')->value('id'),
+            'incomplete_sets' => [
+                ['reference' => 'Set A', 'front' => '1', 'back' => '1', 'bazu' => '1'],
+                ['reference' => 'Set B', 'back' => '1', 'dupatta' => '1', 'bazu' => '1'],
+            ],
+        ]);
+        unset($input['output_quantity'], $input['component_count']);
+        $this->get(route('processing.fabric.in', ['line' => $input['processing_dispatch_line_id']]))
+            ->assertOk()->assertSee('Include incomplete sets')->assertSee('Add incomplete set');
+        $this->get(route('processing.fabric.in', ['line' => $input['processing_dispatch_line_id'], 'include_incomplete' => 1]))
+            ->assertOk()->assertSee('name="return_unit_code" :value="returnUnit" value="MIXED"', false);
+        $bad = array_replace($input, ['source_quantity' => '59']);
+        $this->postJson(route('processing.fabric.store'), $bad)->assertUnprocessable();
+        $this->assertDatabaseCount('fabric_return_component_items', 0);
+        $this->assertDatabaseCount('processing_receipts', 0);
+
+        $draft = $service->execute($this->admin->id, array_replace($input, ['intent' => 'save']));
+        $this->assertSame('draft', $draft->status);
+        $this->get(route('processing.fabric.draft', $draft))->assertOk()->assertSee('Set A');
+        $this->post(route('processing.fabric.store'), $input)->assertSessionHasNoErrors();
+        $flow = $draft->fresh();
+        $receipt = ProcessingReceipt::findOrFail($flow->document_id);
+        $lines = $receipt->lines;
+        $this->assertCount(7, $lines);
+        $this->assertSame('23.000000', $lines->first()->output_quantity);
+        $this->assertSame('SET', $lines->first()->output->lot->item->baseUnit->code);
+        $this->assertSame(['1.000000'], $lines->slice(1)->pluck('output_quantity')->unique()->values()->all());
+        $this->assertSame(['Set A', 'Set B'], $lines->slice(1)->pluck('output.lot.external_lot_reference')->unique()->values()->all());
+        $this->assertSame(['23.000000', '0.000000'], $lines->pluck('accepted_service_quantity')->unique()->values()->all());
+        $this->assertSame('46.0000', $lines->first()->service_accrual_pkr);
+        $this->assertCount(4, $lines->slice(1)->pluck('output.lot.item_id')->unique());
+        $this->assertSame('40.000000', $this->processing->outstanding($lines->first()->dispatchLine));
+        $cost = InventoryValueEntry::whereIn('stock_cost_layer_id', StockCostLayer::whereIn('stock_position_id', $lines->pluck('output_stock_position_id'))->select('id'))->sum('amount_pkr');
+        $this->assertSame('646.0000', (string) $cost);
+        $loose = $lines[1];
+        $this->assertGreaterThan(11, (float) InventoryValueEntry::whereIn('stock_cost_layer_id', StockCostLayer::where('stock_position_id', $loose->output_stock_position_id)->select('id'))->sum('amount_pkr'));
+        $this->get(route('processing.show', $flow->document_id))->assertOk()
+            ->assertSee('Missing Dupatta')->assertSee('Missing Front')->assertSee($loose->output->lot->item->name);
+        $this->get(route('processing.bills.create', ['receipt' => $flow->document_id]))->assertOk()->assertViewHas('billLines', fn ($rows) => count($rows) === 1);
+        $bill = $this->contractorBill(Document::findOrFail($flow->document_id), '23');
+        $this->assertSame('46.0000', PurchaseInvoice::findOrFail($bill->id)->gross_amount);
+        $this->assertSame($flow->id, $service->execute($this->admin->id, $input)->id);
+        $this->assertDatabaseCount('processing_receipts', 1);
+
+        $followup = $service->execute($this->admin->id, array_replace($input, [
+            'request_key' => (string) Str::uuid(), 'complete_suit_quantity' => '0', 'complete_suit_meters' => null,
+            'source_quantity' => '1', 'loss_quantity' => '0',
+            'incomplete_sets' => [['reference' => 'Set A', 'dupatta' => '1']],
+        ]));
+        $returned = ProcessingReceipt::findOrFail($followup->document_id)->lines->sole();
+        $this->assertDatabaseHas('fabric_return_component_items', ['component_code' => 'dupatta', 'output_item_id' => $returned->output->lot->item_id]);
+        $this->assertDatabaseCount('fabric_return_component_items', 4);
+        $this->assertSame('Set A', $returned->output->lot->external_lot_reference);
+        $this->assertSame('0.0000', $returned->service_accrual_pkr);
+        $this->assertSame('39.000000', $this->processing->outstanding($returned->dispatchLine));
+
+        $components = $lines->filter(fn ($line) => $line->output->lot->external_lot_reference === 'Set A')->push($returned);
+        $this->get(route('physical-stock.create'))->assertOk()->assertSee('Set A / '.$returned->output->lot->lot_number);
+        $report = app(PhysicalSuitStock::class)->confirm($this->admin->id, [
+            'request_key' => (string) Str::uuid(), 'source' => 'made', 'document_date' => $this->date,
+            'product_variant_id' => ProductVariant::factory()->create()->id, 'quantity' => '1',
+            'warehouse_location_id' => $this->source->id, 'batch_number' => 'SET-A-COMPLETED', 'quality_status' => 'released',
+            'remarks' => 'Complete Set A after its dupatta is returned.',
+            'materials' => $components->map(fn ($line) => ['stock_position_id' => $line->output_stock_position_id, 'quantity' => '1'])->values()->all(),
+        ]);
+        $finished = \App\Models\StockPosition::whereHas('lot', fn ($query) => $query->where('origin_document_id', $report->id))->sole();
+        $stock = app(StockLedger::class);
+        $this->assertSame('1.000000', $stock->onHand($finished->id));
+        foreach ($components as $component) {
+            $this->assertSame('0.000000', $stock->onHand($component->output_stock_position_id));
+        }
+        $this->assertSame('23.000000', $stock->onHand($lines->first()->output_stock_position_id));
+    }
+
     public function test_complete_suit_return_stays_in_sets_until_later_finished_stock_posting(): void
     {
         $service = app(FabricFlowService::class);

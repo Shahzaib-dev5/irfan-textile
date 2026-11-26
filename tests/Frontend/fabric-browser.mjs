@@ -1,4 +1,4 @@
-// Run after PROCESSING_BROWSER_FIXTURES=1 PHPUnit workspace tests and npm run build.
+// Run after FABRIC_BROWSER_FIXTURES=1 ProcessingFabricFlowTest and npm run build.
 // Uses synthetic test HTML only; never signs in to or writes to the application DB.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -84,11 +84,50 @@ try {
             assert.ok(await evaluate("[...document.querySelector('[name=vendor_service_id]').options].filter(o=>o.value&&!o.disabled).length>0"));
         } else {
             assert.ok(await evaluate("document.querySelector('[name=next_vendor_party_role_id]').closest('fieldset').disabled"));
-            await input('return_unit_code','PCS');
+            assert.equal(await evaluate("document.querySelector('#fabric-return-stock-unit').value"),'M');
+            await waitFor("!!document.querySelector('#fabric-include-incomplete').getClientRects().length");
+            await evaluate("document.querySelector('#fabric-include-incomplete').click()");
+            await waitFor("document.querySelector('[name=return_unit_code]').value==='MIXED'");
+            assert.equal(await evaluate("document.querySelector('#fabric-return-stock-unit').value"),'SUIT');
+            assert.ok(await evaluate("!document.querySelector('#fabric-incomplete-sets').disabled"));
+            const selectStockUnit = async (unit) => {
+                await evaluate(`(()=>{const select=document.querySelector('#fabric-return-stock-unit');select.value=${JSON.stringify(unit)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+                await waitFor(`document.querySelector('[name=return_unit_code]').value===${JSON.stringify(unit)}`);
+            };
+            await selectStockUnit('PCS');
             assert.ok(await evaluate("!document.querySelector('[name=output_source_equivalent_quantity]').closest('fieldset').disabled"));
             assert.equal(await evaluate("document.querySelector('[name=output_quantity]').step"),'1');
             await input('output_quantity','12');
             assert.ok(await evaluate("document.querySelector('[name=output_quantity]').checkValidity()"));
+            await selectStockUnit('SUIT');
+            await input('output_quantity','23');
+            await input('output_source_equivalent_quantity','48');
+            await waitFor("!!document.querySelector('#fabric-include-incomplete').getClientRects().length");
+            await evaluate("document.querySelector('#fabric-include-incomplete').click()");
+            await waitFor("document.querySelector('[name=return_unit_code]').value==='MIXED'");
+            assert.equal(await evaluate("document.querySelector('#fabric-return-stock-unit').value"),'SUIT');
+            await input('incomplete_sets[0][front]','1');
+            await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Add incomplete set').click()");
+            await waitFor("!!document.getElementsByName('incomplete_sets[1][dupatta]')[0]");
+            await input('incomplete_sets[1][dupatta]','1');
+            const mixed = await evaluate("Object.fromEntries(new FormData(document.querySelector('[name=return_unit_code]').form))");
+            assert.equal(mixed.complete_suit_quantity,'23');
+            assert.equal(mixed.complete_suit_meters,'48');
+            assert.equal(mixed['incomplete_sets[0][front]'],'1');
+            assert.equal(mixed['incomplete_sets[1][dupatta]'],'1');
+            assert.equal(mixed.output_quantity,undefined);
+            await evaluate("[...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='Remove set').at(-1).click()");
+            await waitFor("!document.getElementsByName('incomplete_sets[1][dupatta]').length");
+            await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+            await pause(100);
+            assert.ok(await evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'), 'Mixed return overflows mobile width');
+            await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+            await evaluate("document.querySelector('#fabric-include-incomplete').click()");
+            await waitFor("document.querySelector('[name=return_unit_code]').value==='SUIT'");
+            const complete = await evaluate("Object.fromEntries(new FormData(document.querySelector('[name=return_unit_code]').form))");
+            assert.equal(complete.output_quantity,'23');
+            assert.equal(complete.output_source_equivalent_quantity,'48');
+            assert.equal(complete['incomplete_sets[0][front]'],undefined);
             await input('disposition','rejected');
             assert.equal(await evaluate("document.querySelector('[name=return_unit_code]').value"),'M');
             assert.ok(await evaluate("document.querySelector('[name=actual_unit_rate_pkr]').closest('fieldset').disabled"));
@@ -96,7 +135,7 @@ try {
             await input('destination','vendor');
             assert.ok(await evaluate("document.querySelector('[name=receiving_location_id]').closest('fieldset').disabled"));
             assert.ok(await evaluate("!document.querySelector('[name=next_vendor_party_role_id]').closest('fieldset').disabled"));
-            assert.ok(await evaluate("!new FormData(document.querySelector('form[method=POST]')).has('receiving_location_id')"));
+            assert.ok(await evaluate("!new FormData(document.querySelector('[name=return_unit_code]').form).has('receiving_location_id')"));
         }
         await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}).then(r=>writeFileSync(join(fixtures,kind+'-desktop.png'),Buffer.from(r.data,'base64')));
         await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
