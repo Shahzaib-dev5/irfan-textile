@@ -9,15 +9,17 @@ use App\Models\PartyRole;
 use App\Models\ProcessingService;
 use App\Modules\Accounting\Http\Requests\DirectVendorBillRequest;
 use App\Modules\Accounting\Services\DirectVendorBilling;
+use App\Modules\Core\Services\TransactionListSummary;
 
 class DirectVendorBillController extends Controller
 {
     public function index()
     {
-        $bills = DirectVendorBill::with('document', 'vendor.party')->withCount('lines')
+        $bills = DirectVendorBill::with('document', 'vendor.party', 'lines')
             ->latest('document_id')->paginate(25);
+        $summaries = app(TransactionListSummary::class)->forDirectVendorBills($bills);
 
-        return view('module.accounting::direct-vendor-bills.index', compact('bills'));
+        return view('module.accounting::direct-vendor-bills.index', compact('bills', 'summaries'));
     }
 
     public function create()

@@ -36,6 +36,7 @@ use App\Modules\Accounting\Services\SourceJournal;
 use App\Modules\Core\Services\AuditLogger;
 use App\Modules\Inventory\Services\InventoryGuard as G;
 use App\Modules\Inventory\Services\SalesReservations;
+use App\Modules\Inventory\Services\BillCostAdjustment;
 use App\Modules\Inventory\Services\StockLedger;
 use App\Modules\Inventory\Support\Decimal as D;
 use App\Modules\Purchasing\Services\PurchaseDocuments;
@@ -551,6 +552,7 @@ class SalesService
         $date = $doc->document_date->format('Y-m-d');
         $total = '0';
         $used = [];
+        $adjustment = app(BillCostAdjustment::class);
         foreach ($header->lines as $line) {
             $dispatch = $this->dispatchLine($line->sales_dispatch_line_id, $customer->id, $date);
             $p = $this->stock->position($line->stock_position_id, $date);
@@ -569,6 +571,10 @@ class SalesService
             foreach (InventoryLayerAllocation::where('stock_movement_id', $dispatch->stock_movement_id)->where('quantity_delta', '<', 0)->get() as $a) {
                 $issued = D::negative((string) InventoryValueEntry::where('inventory_layer_allocation_id', $a->id)->sum('amount_pkr'), 4);
                 $amount = bcsub($this->proportion($issued, $after, $dispatch->base_quantity), $this->proportion($issued, $before, $dispatch->base_quantity), 4);
+                $amount = bcadd($amount, $adjustment->costRestoredBySaleReturn($a->id, $before, $after, $dispatch->base_quantity, $date), 4);
+                if (bccomp($amount, '0', 4) < 0) {
+                    G::fail('The returned stock would carry a negative cost.');
+                }
                 $cost = bcadd($cost, $amount, 4);
                 $links[] = [$a, $amount];
             }

@@ -37,7 +37,8 @@ class FinishedGoodsWorkspaceTest extends TestCase
 
     public function test_guided_screens_confirmation_costing_trace_and_private_pdfs_work(): void
     {
-        $this->fixture('overview', $this->get('/finished-goods')->assertOk()->assertSee('finished-goods-sidebar-links'));
+        $this->get('/finished-goods')->assertRedirect(route('finished-goods.index'));
+        $this->fixture('overview', $this->get(route('finished-goods.index'))->assertOk()->assertSee('finished-goods-sidebar-links'));
         $this->fixture('specifications', $this->get(route('finished-goods.specifications'))->assertOk()->assertSee('Publish specification'));
         $this->fixture('form', $this->get(route('finished-goods.create', ['spec' => $this->packSpec->id]))->assertOk()->assertSee('Confirm packing conversion'));
         $this->get(route('finished-goods.create', ['spec' => $this->packSpec->id, 'operation' => 'unpack']))->assertOk()->assertSee('Recover all original contents');
@@ -49,7 +50,7 @@ class FinishedGoodsWorkspaceTest extends TestCase
         $this->fixture('costing', $this->get(route('finished-goods.costing', $doc))->assertOk()->assertSee('620.0000')->assertSee('62.0000'));
         $this->fixture('inventory', $this->get(route('finished-goods.inventory'))->assertOk()->assertSee('Current value PKR'));
         $this->fixture('batches', $this->get(route('finished-goods.batches'))->assertOk()->assertSee('Completed'));
-        $this->get(route('finished-goods.index'))->assertOk();
+        $this->get(route('finished-goods.index'))->assertOk()->assertSee($this->packItem->name)->assertSee('Produced 10 PACK');
         $this->get(route('finished-goods.costing', $this->finishedBatch))->assertOk()->assertSee('6000.0000');
         $out = PackingOutputLine::where('document_id', $doc->id)->first();
         $layer = StockCostLayer::where('receipt_stock_movement_id', $out->stock_movement_id)->first();

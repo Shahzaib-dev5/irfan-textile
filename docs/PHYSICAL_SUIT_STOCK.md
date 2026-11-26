@@ -48,7 +48,8 @@ Stock entry has two evidenced sources:
 
 No manual editable balance or cost-free daily stock creation is introduced.
 Complex WIP, separately measured wastage, recoverable scrap, added conversion
-costs and packing remain under Advanced Manufacturing. The simple conversion
+costs and packing remain under Advanced Manufacturing in the sidebar. The main
+module tabs omit Production and Finished Goods. The simple conversion
 records all entered material as consumed into the finished output and does not
 claim separate wastage reporting or a pre-approved standard recipe.
 Purchased finished suits should use Purchasing; physical count corrections and

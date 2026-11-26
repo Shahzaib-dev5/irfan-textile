@@ -146,15 +146,46 @@ class PurchasingTest extends TestCase
         $this->rejects(fn () => $this->supplierBill($other, '10', '10', false, 'INV-123'));
     }
 
-    public function test_bill_variance_rejects_atomically_without_second_inventory_or_payable(): void
+    public function test_bill_variance_revalues_remaining_and_transferred_stock_without_moving_quantity(): void
     {
         $receipt = $this->goods($this->order());
+        $source = GoodsReceipt::findOrFail($receipt->id)->lines->sole()->stock_position_id;
+        $transfer = $this->postDocument($this->transfer($source, '40'));
         $bill = $this->supplierBill($receipt, '100', '11', false);
-        $this->rejects(fn () => $this->purchasePost($bill));
-        $this->assertSame('draft', $bill->fresh()->status);
-        $this->assertSame(0, PartyOpenItem::count());
-        $this->assertSame(1, StockMovement::count());
-        $this->assertSame(1, JournalEntry::count());
+        $key = (string) Str::uuid();
+        $this->purchasePost($bill, $key);
+        $this->purchasePost($bill, $key);
+        $this->assertSame('posted', $bill->fresh()->status);
+        $this->assertSame('1100.0000', PartyOpenItem::sole()->original_amount);
+        $this->assertSame(3, StockMovement::count());
+        $this->assertSame(2, JournalEntry::count());
+        $this->assertEqualsCanonicalizing(['60.0000','40.0000'], InventoryValueEntry::where('document_id', $bill->id)->pluck('amount_pkr')->all());
+        $this->assertDatabaseCount('inventory_cost_adjustment_lines', 2);
+        $this->assertSame([], app(InventoryInquiry::class)->reconciliation());
+        $this->inventory->reverse($this->admin->id, $transfer->id, $this->date, 'Reverse the transfer after the bill adjustment.', (string) Str::uuid());
+        $this->assertSame('1100.0000', (string) \App\Models\StockCostLayer::where('stock_position_id', $source)->sole()->values()->sum('amount_pkr'));
+        $this->assertSame([], app(InventoryInquiry::class)->reconciliation());
+    }
+
+    public function test_partial_supplier_rates_and_return_clear_only_their_own_cost(): void
+    {
+        $receipt = $this->goods($this->order());
+        $first = $this->supplierBill($receipt, '40', '12');
+        $return = $this->supplierReturn($receipt, '50');
+        $this->assertDatabaseHas('purchase_return_lines', ['document_id'=>$return->id,'invoiced_base_quantity'=>'40.000000','grni_value_relieved'=>'100.0000']);
+        $last = $this->supplierBill($receipt, '50', '9');
+        $this->assertSame('-50.0000', (string) InventoryValueEntry::where('document_id', $last->id)->sum('amount_pkr'));
+        $match = PurchaseInvoice::findOrFail($first->id)->lines->sole()->matches->sole();
+        $returnLine = \App\Models\PurchaseReturnLine::where('document_id',$return->id)->sole();
+        $credit = app(\App\Modules\Accounting\Services\SupplierCreditService::class)->confirm($this->admin->id, [
+            'idempotency_key'=>(string) Str::uuid(), 'document_date'=>$this->date, 'description'=>'Supplier credit at invoice rate',
+            'purchase_invoice_id'=>$first->id, 'supplier_credit_number'=>'RATE-DIFF-01',
+            'lines'=>[['purchase_return_line_id'=>$returnLine->id,'purchase_invoice_receipt_match_id'=>$match->id,'credited_quantity'=>'40']],
+        ]);
+        $this->assertDatabaseHas('purchase_credit_note_lines', ['document_id'=>$credit->id,'net_amount'=>'480.0000','clearing_value_relieved'=>'432.0000']);
+        $grni = PostingAccount::where('purpose_code','grni')->value('ledger_account_id');
+        $this->assertSame('0.0000', (string) JournalLine::where('ledger_account_id', $grni)->sum(DB::raw('debit-credit')));
+        $this->assertSame([], app(InventoryInquiry::class)->reconciliation());
     }
 
     public function test_unbilled_return_relieves_stock_and_grni_and_never_reopens_order_capacity(): void
@@ -211,12 +242,17 @@ class PurchasingTest extends TestCase
     public function test_forms_lists_print_history_and_payable_sources_render(): void
     {
         $order = $this->order();
-        $receipt = $this->goods($order);
+        $receipt = $this->goods($order, '100', '5');
         $bill = $this->supplierBill($receipt);
         $return = $this->supplierReturn($receipt, '10');
         foreach (['purchasing.index', 'purchasing.history', 'purchasing.payables'] as $route) {
             $this->get(route($route))->assertOk();
         }
+        $this->get(route('purchasing.orders.index'))->assertOk()
+            ->assertSeeInOrder([$order->number, $this->supplier->party->legal_name, $this->item->name, 'Ordered 100 M']);
+        $this->get(route('purchasing.receipts.index'))->assertOk()->assertSee('Accepted 100 M')->assertSee('Rejected 5 M');
+        $this->get(route('purchasing.returns.index'))->assertOk()->assertSee('Returned to supplier 10 M');
+        $this->get(route('purchasing.payables'))->assertOk()->assertSee('Billed 100 M');
         foreach (['order', 'receipt', 'return', 'bill'] as $kind) {
             $this->get(route('purchasing.create', ['kind' => $kind]))->assertOk();
         }
@@ -227,6 +263,15 @@ class PurchasingTest extends TestCase
         $this->get(route('inventory.movements'))->assertOk()->assertSee(route('purchasing.show', $receipt), false);
         $draft = $this->order('50', '12', false);
         $this->get(route('purchasing.edit', $draft))->assertOk();
+
+        $longOrder = $this->purchasing->save($this->admin->id, [
+            'kind' => 'order', 'idempotency_key' => (string) Str::uuid(), 'document_date' => $this->date,
+            'supplier_party_role_id' => $this->supplier->id, 'warehouse_id' => $this->source->warehouse_id,
+            'lines' => array_map(fn ($quantity) => ['item_id' => $this->item->id, 'unit_id' => $this->item->base_unit_id, 'quantity' => $quantity], ['11', '22', '33', '44']),
+        ]);
+        $this->get(route('purchasing.orders.index'))->assertOk()
+            ->assertSeeInOrder(['Draft #'.$longOrder->id, 'Ordered 11 M', 'Ordered 22 M', 'Ordered 33 M', '+1 more'])
+            ->assertDontSee('Ordered 44 M');
     }
 
     public function test_module_permissions_and_inventory_routes_cannot_bypass_purchase_authorization(): void

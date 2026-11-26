@@ -53,7 +53,12 @@ export function processingDocument(config) {
             return warnings;
         },
         preview(line) { return receiptPreview(line, this.choice(line)); },
-        amount(line) { return this.kind === 'receipt' ? this.preview(line).charge : number(line.quantity) * number(this.choice(line).rate); },
+        amount(line) {
+            if (this.kind === 'receipt') return this.preview(line).charge;
+            const rate = line.unit_price === '' || line.unit_price == null ? this.choice(line).rate : line.unit_price;
+            return number(line.quantity) * number(rate);
+        },
+        variance(line) { return this.amount(line) - number(line.quantity) * number(this.choice(line).rate); },
         total() { return this.lines.reduce((sum, line) => sum + this.amount(line), this.kind === 'bill' ? number(this.billAdjustment) : 0); },
         format(value, places = 6) { return number(value).toLocaleString('en-PK', { maximumFractionDigits: places }); },
         step(line) { return String(10 ** -(this.choice(line).places ?? 6)); },

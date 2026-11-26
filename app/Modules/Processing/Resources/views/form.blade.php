@@ -63,7 +63,7 @@ $config=['kind'=>$kind,'choices'=>$choices,'defaults'=>$initialLines[0]??[],'lin
 <button type="button" @click="add()" class="rounded-lg border border-line bg-white px-4 py-2 text-sm">Add line</button>
 @endif
 <section class="rounded-xl border border-line bg-white p-5 text-sm"><h2 class="mb-2 font-semibold">3. Check and confirm</h2><p>{{ App\Modules\Core\Support\DocumentPresentation::effect('processing',$kind) }}</p><p class="mt-2 text-slate-500">Check the actual quantities, assigned vendor and references above. Confirm saves and finalizes together. Save for later is optional; a saved processing draft must be cancelled and recreated if its details need correction.</p>
-@if(in_array($kind,['receipt','bill']))<p class="mt-2 font-medium" x-text="'Estimated total: PKR '+format(total(),4)"></p><p class="mt-1 text-xs text-slate-500">The final charge uses validated quantities, frozen rates and decimal rounding.</p>@endif
+@if(in_array($kind,['receipt','bill']))<p class="mt-2 font-medium" x-text="'Estimated total: PKR '+format(total(),4)"></p><p class="mt-1 text-xs text-slate-500">{{ $kind==='bill' ? 'The posted bill clears the Fabric In accrual and posts any rate difference to the related stock or expense.' : 'The final charge uses validated quantities, frozen rates and decimal rounding.' }}</p>@endif
 @if($kind==='bill')<p class="mt-2 text-xs text-slate-500">Use a unique contractor invoice number. A cancelled saved entry retains its reference for audit.</p>@endif
 </section>
 <x-erp.confirm-buttons module="processing" :kind="$kind" /><a href="{{ route(App\Modules\Processing\Services\ProcessingWorkspace::route($kind)) }}" class="inline-block py-3 text-sm text-slate-500">Back to {{ strtolower($page['title']) }}</a></form>

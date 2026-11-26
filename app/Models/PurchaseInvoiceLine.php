@@ -22,6 +22,11 @@ class PurchaseInvoiceLine extends InventoryDocumentPart
         return $this->hasMany(PurchaseInvoiceReceiptMatch::class);
     }
 
+    public function processingMatches(): HasMany
+    {
+        return $this->hasMany(PurchaseInvoiceProcessingMatch::class);
+    }
+
     public function item(): BelongsTo
     {
         return $this->belongsTo(Item::class);

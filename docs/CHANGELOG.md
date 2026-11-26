@@ -1,5 +1,18 @@
 # Changelog
 
+## Transaction list summaries (2026-11-26)
+
+Added party, material and quantity previews to purchasing, processing, inventory,
+manufacturing, packing and sales lists, as well as Finance journals and payables.
+Goods receipt previews include rejected quantities when present. Fabric In and
+Fabric Out history includes saved entries.
+
+## Supplier and vendor invoice rate differences (2026-11-26)
+
+Matched bills show actual rates and post signed differences to remaining stock,
+transformed stock or original expense. Returns and transfer reversals restore
+or clear their associated value.
+
 ## Mixed fabric returns (2026-11-25)
 
 Added complete suits and incomplete component rows to the same Fabric In

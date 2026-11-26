@@ -1,5 +1,21 @@
 # Project state and phase completion reports
 
+## Transaction list summaries (2026-11-26)
+
+Purchasing, Processing, Inventory, Production, Finished Goods, Sales and Finance
+show party and item details where applicable on their transaction lists. The
+first three lines show quantities in their original units, with a count for
+additional lines and a link to the full document. Fabric In and Fabric Out
+history also lists saved entries for operators who can manage them. The summaries
+read existing documents and preserve source permissions in Finance. This follow-up
+uses the existing routes and database schema.
+
+## Supplier and vendor invoice rate differences (2026-11-26)
+
+Supplier and Vendor Bills accept actual invoice rates and post the difference
+through the original inventory cost lineage. Supplier credits, customer returns
+and inventory reversals reconcile applied valuation. See [bill cost adjustments](BILL_COST_ADJUSTMENTS.md).
+
 ## Mixed fabric returns (2026-11-25)
 
 Fabric In allows one accepted meter dispatch to return complete sets and loose

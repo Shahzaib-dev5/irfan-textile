@@ -277,8 +277,18 @@ class ProcessingFabricFlowTest extends TestCase
         $this->get(route('processing.show', $flow->document_id))->assertOk()
             ->assertSee('Missing Dupatta')->assertSee('Missing Front')->assertSee($loose->output->lot->item->name);
         $this->get(route('processing.bills.create', ['receipt' => $flow->document_id]))->assertOk()->assertViewHas('billLines', fn ($rows) => count($rows) === 1);
-        $bill = $this->contractorBill(Document::findOrFail($flow->document_id), '23');
-        $this->assertSame('46.0000', PurchaseInvoice::findOrFail($bill->id)->gross_amount);
+        foreach ([['10','3','30.0000','10.0000'], ['13','1.5','19.5000','-6.5000']] as [$qty, $rate, $payable, $delta]) {
+            $bill = $this->processingPost($this->processingDraft('bill', [
+                'vendor_party_role_id' => $this->vendor->id, 'supplier_invoice_number' => 'MIX-'.Str::random(8),
+                'supplier_invoice_date' => $this->date, 'due_on' => $this->date,
+                'lines' => [['processing_receipt_line_id' => $lines->first()->id, 'quantity' => $qty, 'unit_price' => $rate]],
+            ]));
+            $this->assertSame($payable, PurchaseInvoice::findOrFail($bill->id)->gross_amount);
+            $values = InventoryValueEntry::where('document_id', $bill->id);
+            $this->assertSame($delta, (string) (clone $values)->sum('amount_pkr'));
+            $this->assertSame(7, $values->count());
+        }
+        $this->assertSame('46.0000', (string) DB::table('purchase_invoice_processing_matches')->sum('accrued_value_relieved'));
         $this->assertSame($flow->id, $service->execute($this->admin->id, $input)->id);
         $this->assertDatabaseCount('processing_receipts', 1);
 
@@ -584,6 +594,10 @@ class ProcessingFabricFlowTest extends TestCase
         $this->get(route('processing.overview'))->assertRedirect(route('processing.custody'));
         $this->browserFixture('out', $this->get(route('processing.fabric.out'))->assertOk());
         $this->get(route('processing.fabric.draft', $flow))->assertOk()->assertSee('Saved entry');
+        $this->get(route('processing.dispatches.index'))->assertOk()
+            ->assertSeeInOrder([route('processing.fabric.draft', $flow), $this->vendor->party->legal_name, $this->item->name, 'To send 100 M']);
+        $this->get(route('processing.dispatches.index', ['status' => 'posted']))->assertOk()
+            ->assertDontSee(route('processing.fabric.draft', $flow));
         $this->assertSame('posted', $s->execute($this->admin->id, array_replace($d, ['intent' => 'confirm']))->status);
     }
 

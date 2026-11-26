@@ -32,4 +32,11 @@ class ProcessingReceipt extends InventoryDocumentPart
     {
         return $this->hasMany(ProcessingReceiptLine::class, 'document_id', 'document_id')->orderBy('line_no');
     }
+
+    public function usesMixedReturn(): bool
+    {
+        $draft = AuditEvent::where('document_id', $this->document_id)->where('action', 'processing_draft_created')->first();
+
+        return (bool) ($draft?->after_json['input']['mixed_return'] ?? false);
+    }
 }

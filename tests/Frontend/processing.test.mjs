@@ -37,3 +37,9 @@ test('duplicate source lines show their combined over-allocation', () => {
  const form=processingDocument({kind:'bill',choices:[meters],defaults:{},lines:[{processing_receipt_line_id:'1',quantity:'60'},{processing_receipt_line_id:'1',quantity:'60'}]});
  form.init(); assert.equal(form.warnings(form.lines[0]).length,1);
 });
+
+test('vendor invoice rate changes the cost difference and payable independently of a bill adjustment', () => {
+ const form=processingDocument({kind:'bill',choices:[meters],defaults:{},billAdjustment:'-5',lines:[{processing_receipt_line_id:'1',quantity:'20',unit_price:'3'}]});
+ form.init(); assert.equal(form.variance(form.lines[0]),20); assert.equal(form.total(),55);
+ form.lines[0].unit_price=''; assert.equal(form.variance(form.lines[0]),0); assert.equal(form.total(),35);
+});

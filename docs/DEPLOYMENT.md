@@ -1,5 +1,12 @@
 # Deployment
 
+Supplier and vendor invoice-rate differences require the migration
+`2026_11_26_000001_add_bill_cost_adjustments`. Run it in the normal deployment
+migration step after a verified local database backup. It installs signed cost
+allocation links and the supplier return variance posting account, and accepts
+both fresh schemas and older imports without the original processing-match
+check. See [bill cost adjustments](BILL_COST_ADJUSTMENTS.md).
+
 ## Local fresh start (2026-11-19)
 
 The user-authorized local `irfan_textile` reset has been applied after backup `storage/app/private/before-fresh-start-20261119.sql` (453034 bytes). No migration or production change. Sessions were cleared, so users sign in again. Do not rerun the reset. See [fresh start reset](FRESH_START_RESET.md).

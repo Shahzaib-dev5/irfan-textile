@@ -108,8 +108,11 @@ class ActualCosting
                 $this->merge($parts, $this->spread($link->allocated_cost_pkr, $this->layer($a->stock_cost_layer_id, $issue->id - 1)));
             }
             $service = ProcessingReceiptLine::with('step.service', 'receipt.document')->where('output_stock_movement_id', $movement->id)->first();
-            if ($service && bccomp($service->service_accrual_pkr, '0', 4) > 0) {
-                $this->merge($parts, $this->leaf('service:'.$service->id, 'Processing / '.$service->step->service->name.' / '.$service->receipt->document->number, $service->service_accrual_pkr, $movement->document_id, $l->stock_position_id, null, $service->receipt->processing_job_document_id));
+            if ($service) {
+                $share = \App\Modules\Processing\Services\MixedFabricReturn::serviceShares($service->receipt)[$service->id];
+                if (bccomp($share, '0', 4) > 0) {
+                    $this->merge($parts, $this->leaf('service:'.$service->id, 'Processing / '.$service->step->service->name.' / '.$service->receipt->document->number, $share, $movement->document_id, $l->stock_position_id, null, $service->receipt->processing_job_document_id));
+                }
             }
             $rest = bcsub($first->amount_pkr, $this->total($parts), 4);
             if (bccomp($rest, '0', 4) < 0) {

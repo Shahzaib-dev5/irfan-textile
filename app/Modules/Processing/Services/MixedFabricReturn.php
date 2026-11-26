@@ -4,6 +4,7 @@ namespace App\Modules\Processing\Services;
 
 use App\Models\Document;
 use App\Models\ProcessingDispatchLine;
+use App\Models\ProcessingReceipt;
 use App\Models\Unit;
 use App\Modules\Inventory\Services\InventoryGuard as Guard;
 use App\Modules\Inventory\Support\Decimal as D;
@@ -116,6 +117,19 @@ class MixedFabricReturn
     public static function sum(array $weights): string
     {
         return array_reduce($weights, fn ($sum, $weight) => bcadd($sum, $weight, 6), '0.000000');
+    }
+
+    public static function serviceShares(ProcessingReceipt $receipt): array
+    {
+        if (! $receipt->usesMixedReturn()) {
+            return $receipt->lines->pluck('service_accrual_pkr', 'id')->all();
+        }
+
+        return self::split(
+            $receipt->lines->reduce(fn ($sum, $line) => bcadd($sum, $line->service_accrual_pkr, 4), '0.0000'),
+            $receipt->lines->pluck('output_source_equivalent_quantity', 'id')->all(),
+            4,
+        );
     }
 
     /** Round cumulative shares, with the final output taking the exact residual. */

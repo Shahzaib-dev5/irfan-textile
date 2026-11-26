@@ -1,5 +1,31 @@
 # Testing and validation
 
+## Transaction list summaries (2026-11-26)
+
+The focused feature run passed 11 tests and 358 assertions. It covers supplier,
+vendor and customer names, units and quantities, rejected receipt quantities,
+saved processing entries, warehouse transfers, manufacturing and packing
+outputs, sales history, Finance access and the three-line preview with an
+additional-line count. The local Purchase Orders page was checked in Chromium
+at desktop and mobile widths, including dark mode. Vite build and Blade
+compilation passed.
+
+## Supplier and vendor invoice rate differences (2026-11-26)
+
+112 PHP feature tests passed with 676 assertions across Purchasing, Processing,
+Fabric Flow, Finance, Sales and Finished Goods. Focused scenarios cover signed
+partial differences, warehouse transfer and reversal, supplier credits, vendor
+costing through finished suits and COGS, mixed-return allocation, customer returns
+before and after billing, and confirm replay. All 15 Purchasing and Processing
+frontend tests passed. Vite build, Blade compilation and diff checks passed.
+
+The new migration ran in the test database and the existing local MariaDB schema.
+Posted document, stock, invoice, journal and open-item totals were compared before
+and after local migration. The final migration passed four focused feature tests
+with 73 assertions using an isolated Blade cache. Both bill screens displayed
+the invoice-rate field against existing receipt data in the local ERP. Verification
+left the local business transactions untouched.
+
 ## Mixed fabric returns (2026-11-25)
 
 54 feature tests passed across Fabric Flow, Processing, and Physical Suit Stock

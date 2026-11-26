@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\PartyRole;
+use App\Modules\Core\Services\TransactionListSummary;
 use App\Models\StockLot;
 use App\Models\StockMovement;
 use App\Models\StockPosition;
@@ -67,8 +68,9 @@ class InventoryController extends Controller
     {
         $this->authorize('viewAny', Document::class);
         $documents = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'inventory'))->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))->when($request->filled('q'), fn ($q) => $q->where('number', 'like', '%'.$request->string('q').'%'))->latest('id')->paginate(25)->withQueryString();
+        $summaries = app(TransactionListSummary::class)->forDocuments($documents);
 
-        return view('module.inventory::documents', compact('documents'));
+        return view('module.inventory::documents', compact('documents', 'summaries'));
     }
 
     public function form(Request $request, ?Document $document = null)
@@ -128,7 +130,7 @@ class InventoryController extends Controller
     {
         $this->authorize('viewAny', Document::class);
         $data = $request->validate(['position_id' => 'nullable|integer|exists:stock_positions,id', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from']);
-        $movements = StockMovement::with(['document.type', 'position.lot.item', 'position.location.warehouse', 'position.roll'])->when($data['position_id'] ?? null, fn ($q, $id) => $q->where('stock_position_id', $id))->when($data['from'] ?? null, fn ($q, $date) => $q->whereHas('document', fn ($d) => $d->whereDate('document_date', '>=', $date)))->when($data['to'] ?? null, fn ($q, $date) => $q->whereHas('document', fn ($d) => $d->whereDate('document_date', '<=', $date)))->latest('id')->paginate(50)->withQueryString();
+        $movements = StockMovement::with(['document.type', 'position.lot.item.baseUnit', 'position.location.warehouse', 'position.roll'])->when($data['position_id'] ?? null, fn ($q, $id) => $q->where('stock_position_id', $id))->when($data['from'] ?? null, fn ($q, $date) => $q->whereHas('document', fn ($d) => $d->whereDate('document_date', '>=', $date)))->when($data['to'] ?? null, fn ($q, $date) => $q->whereHas('document', fn ($d) => $d->whereDate('document_date', '<=', $date)))->latest('id')->paginate(50)->withQueryString();
 
         return view('module.inventory::movements', compact('movements'));
     }

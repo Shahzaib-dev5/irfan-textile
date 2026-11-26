@@ -696,6 +696,7 @@ class InventoryService
             foreach ($original->journal?->lines ?? [] as $line) {
                 $journal[$line->ledger_account_id] = bcadd($journal[$line->ledger_account_id] ?? '0', bcsub($line->credit, $line->debit, 4), 4);
             }
+            app(BillCostAdjustment::class)->reverseInventoryCosts($original, $doc, $allocations, $journal);
             $this->journal($doc, $journal, 'reversal');
             $this->ledger->validateRolls($positions);
             foreach ($positions as $position) {

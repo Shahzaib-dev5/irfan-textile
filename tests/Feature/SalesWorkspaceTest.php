@@ -41,7 +41,8 @@ class SalesWorkspaceTest extends TestCase
 
     public function test_all_guided_forms_real_confirmation_history_and_a4_pdfs_work(): void
     {
-        $this->fixture('overview', $this->get('/sales')->assertOk()->assertSee('sales-sidebar-links'));
+        $this->get('/sales')->assertRedirect(route('sales.index'));
+        $this->fixture('overview', $this->get(route('sales.index'))->assertOk()->assertSee('sales-sidebar-links'));
         $this->fixture('order', $this->get(route('sales.create', ['kind' => 'order', 'customer' => $this->customer->id]))->assertOk()->assertSee('Search items'));
         $order = $this->salesOrder('40');
         $this->fixture('show', $this->get(route('sales.show', $order))->assertOk()->assertSee('Reserve actual stock'));
@@ -58,8 +59,10 @@ class SalesWorkspaceTest extends TestCase
         $match = SalesInvoice::find($invoice->id)->lines->first()->matches->first();
         $credit = $this->sales->confirm($this->admin->id, $this->salesData('credit', [['sales_invoice_dispatch_match_id' => $match->id, 'sales_return_line_id' => SalesReturn::find($return->id)->lines->first()->id, 'credited_base_quantity' => '2', 'net_amount' => '200']]) + ['sales_invoice_id' => $invoice->id, 'credit_kind' => 'physical_return']);
         $this->fixture('availability', $this->get(route('sales.availability'))->assertOk());
-        $this->fixture('history', $this->get(route('sales.history', $this->customer))->assertOk()->assertSee('Current credit exposure'));
-        $this->get(route('sales.index', ['kind' => 'invoice']))->assertOk();
+        $this->fixture('history', $this->get(route('sales.history', $this->customer))->assertOk()
+            ->assertSee('Current credit exposure')->assertSee('Dispatched 40 SUIT')->assertSee('Credited 2 SUIT'));
+        $this->get(route('sales.index', ['kind' => 'invoice']))->assertOk()
+            ->assertSeeInOrder([$invoice->number, $this->customer->party->legal_name, $this->variant->item->name, 'Invoiced 40 SUIT']);
         $this->get(route('sales.items', ['q' => $this->variant->item->sku]))->assertOk()->assertJsonFragment(['id' => $this->variant->item_id]);
         if (getenv('SALES_BROWSER_FIXTURES')) {
             file_put_contents(storage_path('framework/testing/sales-browser/items.json'), $this->get(route('sales.items'))->getContent());

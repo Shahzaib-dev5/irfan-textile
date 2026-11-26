@@ -27,6 +27,7 @@ use App\Models\Warehouse;
 use App\Models\WarehouseLocation;
 use App\Modules\Accounting\Services\SourceJournal;
 use App\Modules\Core\Services\AuditLogger;
+use App\Modules\Inventory\Services\BillCostAdjustment;
 use App\Modules\Inventory\Services\InventoryGuard as Guard;
 use App\Modules\Inventory\Services\StockLedger;
 use App\Modules\Inventory\Support\Decimal as D;
@@ -66,7 +67,9 @@ class PurchasingService
     {
         $class = self::HEADERS[$this->kind($doc)];
 
-        return $class::with('lines')->findOrFail($doc->id);
+        $relations = $class === PurchaseInvoice::class ? 'lines.matches' : 'lines';
+
+        return $class::with($relations)->findOrFail($doc->id);
     }
 
     public function workflow(Document $doc): string
@@ -252,7 +255,37 @@ class PurchasingService
 
     public function matched(int $receiptLine): string
     {
-        return bcadd((string) DB::table('purchase_invoice_receipt_matches as m')->join('purchase_invoice_lines as l', 'l.id', '=', 'm.purchase_invoice_line_id')->join('documents as d', 'd.id', '=', 'l.document_id')->where('m.goods_receipt_line_id', $receiptLine)->where('d.status', 'posted')->sum('m.matched_base_quantity'), '0', 6);
+        return bcadd((string) $this->postedReceiptMatches($receiptLine)->sum('m.matched_base_quantity'), '0', 6);
+    }
+
+    private function postedReceiptMatches(int $receiptLine): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('purchase_invoice_receipt_matches as m')->join('purchase_invoice_lines as l', 'l.id', '=', 'm.purchase_invoice_line_id')->join('documents as d', 'd.id', '=', 'l.document_id')->where('m.goods_receipt_line_id', $receiptLine)->where('d.status', 'posted');
+    }
+
+    public function unbilledReturned(int $receiptLine): string
+    {
+        return $this->returnAccrual($receiptLine)['unbilled'];
+    }
+
+    private function returnAccrual(int $receiptLine): array
+    {
+        $totals = ['billed' => '0', 'unbilled' => '0', 'value' => '0'];
+        $grni = $this->documents->account('grni');
+        foreach (PurchaseReturnLine::where('goods_receipt_line_id', $receiptLine)->whereHas('document', fn ($q) => $q->where('status', 'posted'))->get() as $line) {
+            $invoiced = $line->invoiced_base_quantity;
+            $value = $line->grni_value_relieved;
+            if ($invoiced === null) {
+                $links = InventoryCostLink::whereIn('source_layer_allocation_id', InventoryLayerAllocation::where('stock_movement_id', $line->stock_movement_id)->select('id'))->where('expense_account_id', $grni);
+                $invoiced = $links->exists() ? '0' : $line->base_quantity;
+                $value = (string) $links->sum('allocated_cost_pkr');
+            }
+            $totals['billed'] = bcadd($totals['billed'], $invoiced, 6);
+            $totals['unbilled'] = bcadd($totals['unbilled'], bcsub($line->base_quantity, $invoiced, 6), 6);
+            $totals['value'] = bcadd($totals['value'], $value, 4);
+        }
+
+        return $totals;
     }
 
     private function approvedLine(int $id, int $supplier, int $warehouse): PurchaseOrderLine
@@ -392,7 +425,7 @@ class PurchasingService
             $discount = D::input($line['discount_amount'] ?? '0', 4);
             $net = $this->money(bcsub(D::round(bcmul($qty, $price, 14)), $discount, 4));
             $quantities[$receipt->id] = bcadd($quantities[$receipt->id] ?? '0', $base, 6);
-            if (bccomp(bcadd($this->matched($receipt->id), bcadd($this->returned($receipt->id), $quantities[$receipt->id], 6), 6), $receipt->accepted_base_quantity, 6) > 0) {
+            if (bccomp(bcadd($this->matched($receipt->id), bcadd($this->unbilledReturned($receipt->id), $quantities[$receipt->id], 6), 6), $receipt->accepted_base_quantity, 6) > 0) {
                 Guard::fail('Bill quantity exceeds the accepted, unreturned, unbilled receipt quantity.');
             }
             $invoiceLine = PurchaseInvoiceLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'line_kind' => 'stock', 'item_id' => $item->id, 'description' => $line['description'] ?? $item->name, 'unit_id' => $item->base_unit_id, 'quantity' => $qty, 'base_quantity' => $base, 'conversion_factor' => $factor, 'unit_price' => $price, 'discount_amount' => $discount, 'net_amount' => $net, 'tax_amount' => 0, 'gross_amount' => $net]);
@@ -419,7 +452,7 @@ class PurchasingService
         $head = array_diff_key($header->getAttributes(), array_flip($strip));
         $lines = [];
         foreach ($header->lines as $line) {
-            $row = array_diff_key($line->getAttributes(), array_flip([...$strip, 'id', 'stock_movement_id']));
+            $row = array_diff_key($line->getAttributes(), array_flip([...$strip, 'id', 'stock_movement_id', 'invoiced_base_quantity', 'grni_value_relieved']));
             if ($line instanceof PurchaseInvoiceLine) {
                 $row['matches'] = $line->matches()->orderBy('goods_receipt_line_id')->get()->map(fn ($m) => $m->only(['goods_receipt_line_id', 'matched_base_quantity', 'net_amount']))->all();
             }
@@ -581,7 +614,10 @@ class PurchasingService
             $validated[$id] = $position;
         }
         $inventory = $this->documents->account('inventory');
+        $grni = $this->documents->account('grni');
+        $clearing = $this->documents->account('supplier_return_clearing');
         $journal = [$inventory => '0'];
+        $current = [];
         foreach ($header->lines as $line) {
             $receipt = $this->receipt($line->goods_receipt_line_id, $header->supplier_party_role_id);
             $position = $validated[$line->stock_position_id];
@@ -592,23 +628,59 @@ class PurchasingService
             if (bccomp(bcadd($this->returned($receipt->id), $returned[$receipt->id], 6), $receipt->accepted_base_quantity, 6) > 0) {
                 Guard::fail('Cumulative return exceeds accepted receipt.');
             }
-            // Never reduce AP here. Fully unbilled receipts relieve GRNI; otherwise await a supplier credit.
-            $offset = $this->documents->account(bccomp($this->matched($receipt->id), '0', 6) === 0 ? 'grni' : 'supplier_return_clearing');
+            $history = $current[$receipt->id] ?? $this->returnAccrual($receipt->id);
+            $matched = $this->matched($receipt->id);
+            $billedAvailable = bcsub($matched, $history['billed'], 6);
+            $billed = bccomp($billedAvailable, '0', 6) <= 0 ? '0' : (bccomp($billedAvailable, $line->base_quantity, 6) >= 0 ? $line->base_quantity : $billedAvailable);
+            $unbilled = bcsub($line->base_quantity, $billed, 6);
+            $relief = $this->returnRelief($receipt, $history, $matched, $unbilled);
+            $current[$receipt->id] = ['billed' => bcadd($history['billed'], $billed, 6), 'unbilled' => bcadd($history['unbilled'], $unbilled, 6), 'value' => bcadd($history['value'], $relief, 4)];
             $out = $this->stock->movement($doc, $position->id, D::negative($line->base_quantity), 'purchase_return');
             $cost = '0';
+            $billedCost = '0';
+            $billedShare = bcdiv($billed, $line->base_quantity, 10);
             foreach ($this->stock->plan($position->id, $line->base_quantity, $doc->document_date->format('Y-m-d')) as [$layer,$take]) {
                 [$allocation,$amount] = $this->stock->issue($doc, $out, $layer, $take);
-                $this->stock->link($doc, $allocation, $amount, null, $offset);
+                $parts = D::round(bcmul($amount, $billedShare, 14));
+                if (bccomp($billedShare, '0', 10) > 0) {
+                    $this->stock->link($doc, $allocation, $parts, null, $clearing, $billedShare);
+                }
+                if (bccomp($billedShare, '1', 10) < 0) {
+                    $this->stock->link($doc, $allocation, bcsub($amount, $parts, 4), null, $grni, bcsub('1', $billedShare, 10));
+                }
+                $billedCost = bcadd($billedCost, $parts, 4);
                 $cost = bcadd($cost, $amount, 4);
             }
-            $line->update(['stock_movement_id' => $out->id]);
+            $line->update(['stock_movement_id' => $out->id, 'invoiced_base_quantity' => $billed, 'grni_value_relieved' => $relief]);
             $journal[$inventory] = bcsub($journal[$inventory], $cost, 4);
-            $journal[$offset] = bcadd($journal[$offset] ?? '0', $cost, 4);
+            $journal[$grni] = bcadd($journal[$grni] ?? '0', $relief, 4);
+            $journal[$clearing] = bcadd($journal[$clearing] ?? '0', $billedCost, 4);
+            $variance = bcsub(bcsub($cost, $billedCost, 4), $relief, 4);
+            if (bccomp($variance, '0', 4)) {
+                $account = $this->documents->account('supplier_return_variance');
+                $journal[$account] = bcadd($journal[$account] ?? '0', $variance, 4);
+            }
             $positions[] = $position->id;
         }
         $this->journals->post($doc, $journal);
 
         return $positions;
+    }
+
+    private function returnRelief(GoodsReceiptLine $receipt, array $history, string $matched, string $unbilled): string
+    {
+        if (bccomp($unbilled, '0', 6) === 0) {
+            return '0';
+        }
+        $previous = (string) $this->postedReceiptMatches($receipt->id)->sum('m.provisional_value_relieved');
+        $left = bcsub(bcsub($receipt->provisional_value, $previous, 4), $history['value'], 4);
+        if (bccomp($left, '0', 4) < 0 || bccomp(bcadd(bcadd($history['unbilled'], $unbilled, 6), $matched, 6), $receipt->accepted_base_quantity, 6) > 0) {
+            Guard::fail('Unbilled return cannot be reconciled to the remaining GRN accrual.');
+        }
+        $complete = bccomp(bcadd(bcadd($history['unbilled'], $unbilled, 6), $matched, 6), $receipt->accepted_base_quantity, 6) === 0;
+        $portion = D::round(bcmul($unbilled, $receipt->provisional_unit_cost, 14));
+
+        return $complete || bccomp($portion, $left, 4) > 0 ? $left : $portion;
     }
 
     private function postBill(Document $doc, PurchaseInvoice $header, PartyRole $supplier): void
@@ -617,6 +689,9 @@ class PurchasingService
         $used = [];
         $usedValue = [];
         $total = '0';
+        $accrued = '0';
+        $accounts = [];
+        $adjustment = app(BillCostAdjustment::class);
         foreach ($header->lines as $line) {
             if ($line->matches->count() !== 1) {
                 Guard::fail('Each basic stock bill line requires one receipt match.');
@@ -628,32 +703,39 @@ class PurchasingService
             }
             $used[$receipt->id] = bcadd($used[$receipt->id] ?? '0', $line->base_quantity, 6);
             $previous = $this->matched($receipt->id);
-            $returns = $this->returned($receipt->id);
+            $returnAccrual = $this->returnAccrual($receipt->id);
+            $returns = $returnAccrual['unbilled'];
             if (bccomp(bcadd($previous, bcadd($returns, $used[$receipt->id], 6), 6), $receipt->accepted_base_quantity, 6) > 0) {
                 Guard::fail('Receipt is already billed or returned.');
             }
-            $previousValue = (string) DB::table('purchase_invoice_receipt_matches as m')->join('purchase_invoice_lines as l', 'l.id', '=', 'm.purchase_invoice_line_id')->join('documents as d', 'd.id', '=', 'l.document_id')->where('m.goods_receipt_line_id', $receipt->id)->where('d.status', 'posted')->sum('m.provisional_value_relieved');
-            // A returned, unbilled portion has already relieved GRNI at its actual stock value.
-            $returnedValue = '0';
-            foreach (PurchaseReturnLine::where('goods_receipt_line_id', $receipt->id)->whereHas('document', fn ($q) => $q->where('status', 'posted'))->get() as $returnedLine) {
-                $links = InventoryLayerAllocation::where('stock_movement_id', $returnedLine->stock_movement_id)->pluck('id');
-                $returnedValue = bcadd($returnedValue, (string) InventoryCostLink::whereIn('source_layer_allocation_id', $links)->where('expense_account_id', $this->documents->account('grni'))->sum('allocated_cost_pkr'), 4);
-            }
+            $previousValue = (string) $this->postedReceiptMatches($receipt->id)->sum('m.provisional_value_relieved');
+            $residual = bcsub(bcsub(bcsub($receipt->provisional_value, $previousValue, 4), $usedValue[$receipt->id] ?? '0', 4), $returnAccrual['value'], 4);
             $relief = D::round(bcmul($line->base_quantity, $receipt->provisional_unit_cost, 14));
-            if (bccomp(bcadd($previous, bcadd($returns, $used[$receipt->id], 6), 6), $receipt->accepted_base_quantity, 6) === 0) {
-                $relief = bcsub(bcsub(bcsub($receipt->provisional_value, $previousValue, 4), $usedValue[$receipt->id] ?? '0', 4), $returnedValue, 4);
+            if (bccomp($relief, $residual, 4) > 0 || bccomp(bcadd($previous, bcadd($returns, $used[$receipt->id], 6), 6), $receipt->accepted_base_quantity, 6) === 0) {
+                $relief = $residual;
             }
-            if (bccomp($line->net_amount, $relief, 4) || bccomp($match->net_amount, $line->net_amount, 4) || bccomp($match->matched_base_quantity, $line->base_quantity, 6)) {
-                Guard::fail('This basic bill must match original receipt cost exactly. Price variances require the future cost-adjustment workflow.');
+            if (bccomp($relief, '0', 4) < 0 || bccomp($match->net_amount, $line->net_amount, 4) || bccomp($match->matched_base_quantity, $line->base_quantity, 6)) {
+                Guard::fail('Supplier bill quantity or receipt accrual does not reconcile.');
             }
             $usedValue[$receipt->id] = bcadd($usedValue[$receipt->id] ?? '0', $relief, 4);
             $match->update(['provisional_value_relieved' => $relief]);
+            $delta = bcsub($line->net_amount, $relief, 4);
+            if (bccomp($delta, '0', 4)) {
+                $root = $adjustment->receiptLayer($receipt->stock_movement_id);
+                foreach ($adjustment->post($doc, $line->id, $delta, [$root => '1'], excludeSupplierReturns: true) as $account => $amount) {
+                    $accounts[$account] = bcadd($accounts[$account] ?? '0', $amount, 4);
+                }
+            }
+            $accrued = bcadd($accrued, $relief, 4);
             $total = bcadd($total, $line->net_amount, 4);
         }
         if (bccomp($total, $header->gross_amount, 4) || bccomp($total, '0', 4) <= 0) {
             Guard::fail('Supplier bill totals do not reconcile.');
         }
-        $this->journals->post($doc, [$this->documents->account('grni') => $total, $this->documents->account('supplier_payable') => D::negative($total, 4)], 'operational', $supplier->party_id, $supplier->id, $header->due_on->format('Y-m-d'));
+        $grni = $this->documents->account('grni');
+        $accounts[$grni] = bcadd($accounts[$grni] ?? '0', $accrued, 4);
+        $accounts[$this->documents->account('supplier_payable')] = D::negative($total, 4);
+        $this->journals->post($doc, $accounts, 'operational', $supplier->party_id, $supplier->id, $header->due_on->format('Y-m-d'));
     }
 
     public function cancel(int $actor, int $id, int $version, string $reason): void

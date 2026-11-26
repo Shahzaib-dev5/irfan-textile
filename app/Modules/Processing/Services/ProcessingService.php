@@ -31,6 +31,7 @@ use App\Models\VendorServiceRate;
 use App\Models\WarehouseLocation;
 use App\Modules\Accounting\Services\SourceJournal;
 use App\Modules\Core\Services\AuditLogger;
+use App\Modules\Inventory\Services\BillCostAdjustment;
 use App\Modules\Inventory\Services\InventoryGuard as Guard;
 use App\Modules\Inventory\Services\StockLedger;
 use App\Modules\Inventory\Support\Decimal as D;
@@ -115,7 +116,9 @@ class ProcessingService
     {
         $c = self::HEADERS[$this->kind($doc)];
 
-        return $c::with('lines')->findOrFail($doc->id);
+        $relations = $c === PurchaseInvoice::class ? 'lines.processingMatches.receiptLine' : 'lines';
+
+        return $c::with($relations)->findOrFail($doc->id);
     }
 
     private function find(int $id): Document
@@ -469,14 +472,13 @@ class ProcessingService
         $rows = [];
         $total = '0.0000';
         foreach ($d['lines'] as $i => $l) {
-            validator($l, ['processing_receipt_line_id' => 'required|integer', 'quantity' => 'required|numeric|gt:0'])->validate();
+            validator($l, ['processing_receipt_line_id' => 'required|integer', 'quantity' => 'required|numeric|gt:0', 'unit_price' => 'nullable|decimal:0,8|min:0'])->validate();
             $r = ProcessingReceiptLine::with('receipt.document', 'step')->findOrFail($l['processing_receipt_line_id']);
             if ($r->receipt->document->status !== 'posted' || $r->receipt->vendor_party_role_id !== $role->id || $r->disposition !== 'accepted' || $r->receipt->document->document_date->gt($doc->document_date)) {
                 Guard::fail('Bills must match accepted posted receipts of this vendor.');
             }
             $q = $this->positive($l['quantity']);
             $this->quantityPrecisionForBilling($r->billing_unit_id, $q);
-            $amount = $this->money(D::round(bcmul($q, $r->unit_rate_pkr, 18)));
             // The last bill takes the rounded residual, so repeated partial bills conserve the accrual.
             $posted = PurchaseInvoiceProcessingMatch::where('processing_receipt_line_id', $r->id)->whereHas('invoiceLine.invoice.document', fn ($q) => $q->where('status', 'posted'));
             $used = (string) (clone $posted)->sum('billed_service_quantity');
@@ -487,13 +489,14 @@ class ProcessingService
                     $relieved = bcadd($relieved, $prior[2], 4);
                 }
             }
-            if (bccomp(bcadd($used, $q, 6), $r->accepted_service_quantity, 6) === 0) {
-                $amount = bcsub($r->service_accrual_pkr, $relieved, 4);
-            }
+            $left = bcsub($r->accepted_service_quantity, $used, 6);
+            $relief = $this->billAccrual($r, $q, $left, $relieved);
+            $rate = filled($l['unit_price'] ?? null) ? D::input($l['unit_price'], 8) : $r->unit_rate_pkr;
+            $amount = $this->actualBillAmount($r, $q, $rate, $relief);
             if (bccomp($amount, '0', 4) <= 0) {
                 Guard::fail('A bill line must have a positive amount; free service needs no payable.');
             }
-            $rows[] = [$r, $q, $amount];
+            $rows[] = [$r, $q, $relief, $rate, $amount];
             $total = $this->money(bcadd($total, $amount, 4));
         }
         $payable = $this->money(bcadd($total, $d['bill_adjustment_pkr'] ?? '0', 4));
@@ -501,10 +504,29 @@ class ProcessingService
             Guard::fail('The vendor bill total must be positive after adjustment.');
         }
         PurchaseInvoice::create(['document_id' => $doc->id, 'payee_party_role_id' => $role->id, 'supplier_invoice_number' => $ref, 'supplier_invoice_date' => $d['supplier_invoice_date'], 'due_on' => $d['due_on'], 'net_amount' => $payable, 'gross_amount' => $payable, 'notes' => $d['remarks'] ?? null]);
-        foreach ($rows as $i => [$r,$q,$amount]) {
-            $line = PurchaseInvoiceLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'line_kind' => 'processing', 'processing_job_step_id' => $r->processing_job_step_id, 'description' => 'Processing receipt '.$r->receipt->document->number.' line '.$r->line_no, 'unit_id' => $r->billing_unit_id, 'quantity' => $q, 'base_quantity' => $q, 'conversion_factor' => 1, 'unit_price' => $r->unit_rate_pkr, 'net_amount' => $amount, 'gross_amount' => $amount]);
-            PurchaseInvoiceProcessingMatch::create(['purchase_invoice_line_id' => $line->id, 'processing_receipt_line_id' => $r->id, 'billed_service_quantity' => $q, 'net_amount' => $amount, 'accrued_value_relieved' => $amount]);
+        foreach ($rows as $i => [$r,$q,$relief,$rate,$amount]) {
+            $line = PurchaseInvoiceLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'line_kind' => 'processing', 'processing_job_step_id' => $r->processing_job_step_id, 'description' => 'Processing receipt '.$r->receipt->document->number.' line '.$r->line_no, 'unit_id' => $r->billing_unit_id, 'quantity' => $q, 'base_quantity' => $q, 'conversion_factor' => 1, 'unit_price' => $rate, 'net_amount' => $amount, 'gross_amount' => $amount]);
+            PurchaseInvoiceProcessingMatch::create(['purchase_invoice_line_id' => $line->id, 'processing_receipt_line_id' => $r->id, 'billed_service_quantity' => $q, 'net_amount' => $amount, 'accrued_value_relieved' => $relief]);
         }
+    }
+
+    private function billAccrual(ProcessingReceiptLine $receipt, string $quantity, string $left, string $relieved): string
+    {
+        $residual = bcsub($receipt->service_accrual_pkr, $relieved, 4);
+        $proportional = D::round(bcmul($quantity, $receipt->unit_rate_pkr, 18));
+        if (bccomp($residual, '0', 4) < 0) {
+            Guard::fail('Previously relieved vendor cost exceeds the receipt accrual.');
+        }
+        if (bccomp($quantity, $left, 6) > 0) {
+            return $proportional;
+        }
+
+        return bccomp($quantity, $left, 6) === 0 || bccomp($proportional, $residual, 4) > 0 ? $residual : $proportional;
+    }
+
+    private function actualBillAmount(ProcessingReceiptLine $receipt, string $quantity, string $rate, string $relief): string
+    {
+        return bccomp($rate, $receipt->unit_rate_pkr, 8) === 0 ? $relief : $this->money(D::round(bcmul($quantity, $rate, 18)));
     }
 
     private function quantityPrecisionForBilling(int $unit, string $q): void
@@ -747,13 +769,7 @@ class ProcessingService
         }
         $charge = '0.0000';
         $loss = '0.0000';
-        $draft = AuditEvent::where('document_id', $doc->id)->where('action', 'processing_draft_created')->first();
-        $allocatedCharges = ($draft?->after_json['input']['mixed_return'] ?? false)
-            ? MixedFabricReturn::split(
-                $h->lines->reduce(fn ($sum, $line) => bcadd($sum, $line->service_accrual_pkr, 4), '0.0000'),
-                $h->lines->pluck('output_source_equivalent_quantity', 'id')->all(),
-                4,
-            ) : [];
+        $allocatedCharges = MixedFabricReturn::serviceShares($h);
         foreach ($h->lines as $l) {
             $dispatch = ProcessingDispatchLine::with('dispatch.document')->lockForUpdate()->findOrFail($l->processing_dispatch_line_id);
             $s = $this->step($l->processing_job_step_id, $h->processing_job_document_id, $h->vendor_party_role_id);
@@ -775,7 +791,7 @@ class ProcessingService
                 Guard::fail('Abnormal loss requires the configured expense account; refresh this draft.');
             }
             $abnormal = bccomp($l->abnormal_loss_quantity, '0', 6) > 0 ? D::round(bcdiv(bcmul($cost, $l->abnormal_loss_quantity, 18), $l->source_quantity, 12)) : '0.0000';
-            $outputCost = bcadd(bcsub($cost, $abnormal, 4), $allocatedCharges[$l->id] ?? $l->service_accrual_pkr, 4);
+            $outputCost = bcadd(bcsub($cost, $abnormal, 4), $allocatedCharges[$l->id], 4);
             $to = $this->stock->movement($doc, $l->output_stock_position_id, $l->output_quantity, 'processing');
             $outLayer = $this->stock->receipt($doc, $to, $l->output_quantity, $outputCost, $layer->fifo_date->format('Y-m-d'));
             if (bccomp($l->abnormal_loss_quantity, '0', 6) > 0) {
@@ -809,6 +825,9 @@ class ProcessingService
         $role = $this->vendor($h->payee_party_role_id);
         $this->duplicateBill($role->id, $h->supplier_invoice_number, $doc->id);
         $total = '0.0000';
+        $accrued = '0.0000';
+        $amounts = [];
+        $costing = app(BillCostAdjustment::class);
         foreach ($h->lines as $line) {
             $matches = PurchaseInvoiceProcessingMatch::where('purchase_invoice_line_id', $line->id)->get();
             if ($matches->count() !== 1) {
@@ -829,11 +848,19 @@ class ProcessingService
             if (bccomp($m->billed_service_quantity, $left, 6) > 0) {
                 Guard::fail('The contractor receipt is already billed or has insufficient unmatched quantity.');
             }
-            $expected = bccomp($m->billed_service_quantity, $left, 6) === 0 ? bcsub($r->service_accrual_pkr, $value, 4) : D::round(bcmul($m->billed_service_quantity, $r->unit_rate_pkr, 18));
-            if ($line->unit_id !== $r->billing_unit_id || bccomp($line->unit_price, $r->unit_rate_pkr, 8) || bccomp($expected, $line->net_amount, 4) || bccomp($expected, $m->accrued_value_relieved, 4)) {
-                Guard::fail('Bill must exactly match the frozen receipt accrual; refresh the draft after another bill posts.');
+            $expected = $this->billAccrual($r, $m->billed_service_quantity, $left, $value);
+            $actual = $this->actualBillAmount($r, $m->billed_service_quantity, $line->unit_price, $expected);
+            if ($line->unit_id !== $r->billing_unit_id || bccomp($m->billed_service_quantity, $line->quantity, 6) || bccomp($actual, $line->net_amount, 4) || bccomp($actual, $m->net_amount, 4) || bccomp($expected, $m->accrued_value_relieved, 4)) {
+                Guard::fail('Vendor invoice or receipt accrual changed; prepare a fresh draft after another bill posts.');
             }
-            $total = bcadd($total, $expected, 4);
+            $delta = bcsub($actual, $expected, 4);
+            if (bccomp($delta, '0', 4)) {
+                foreach ($costing->post($doc, $line->id, $delta, $costing->vendorRoots($r)) as $account => $amount) {
+                    $amounts[$account] = bcadd($amounts[$account] ?? '0', $amount, 4);
+                }
+            }
+            $accrued = bcadd($accrued, $expected, 4);
+            $total = bcadd($total, $actual, 4);
         }
         $draft = AuditEvent::where('document_id', $doc->id)->where('action', 'processing_draft_created')->first();
         $adjustment = $draft?->after_json['input']['bill_adjustment_pkr'] ?? '0';
@@ -841,7 +868,9 @@ class ProcessingService
         if (bccomp($payable, $h->gross_amount, 4) || bccomp($payable, '0', 4) <= 0) {
             Guard::fail('Contractor bill total does not reconcile.');
         }
-        $amounts = [$this->documents->account('processing_accrual') => $total, $this->documents->account('supplier_payable') => D::negative($payable, 4)];
+        $accrual = $this->documents->account('processing_accrual');
+        $amounts[$accrual] = bcadd($amounts[$accrual] ?? '0', $accrued, 4);
+        $amounts[$this->documents->account('supplier_payable')] = D::negative($payable, 4);
         if (bccomp($adjustment, '0', 4) !== 0) {
             $amounts[$this->documents->account('processing_bill_adjustment')] = $adjustment;
         }

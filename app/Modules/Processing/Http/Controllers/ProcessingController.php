@@ -17,6 +17,7 @@ use App\Models\ProcessingRouteVersion;
 use App\Models\ProcessingService as Capability;
 use App\Models\PurchaseInvoiceLine;
 use App\Models\Unit;
+use App\Modules\Core\Services\TransactionListSummary;
 use App\Modules\Processing\Http\Requests\ProcessingActionRequest;
 use App\Modules\Processing\Http\Requests\ProcessingRequest;
 use App\Modules\Processing\Services\ProcessingRoutes;
@@ -37,7 +38,18 @@ class ProcessingController extends Controller
         $page = $kind ? ProcessingWorkspace::PAGES[$kind] : null;
         $documents = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'processing')->when($f['kind'] ?? null, fn ($q, $k) => $q->where('code', 'processing_'.$k)))->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))->when($f['q'] ?? null, fn ($q, $s) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$s.'%')->orWhere('external_reference', 'like', '%'.$s.'%')))->latest('id')->paginate(25)->withQueryString();
 
-        return view('module.processing::index', compact('documents', 'kind', 'page'));
+        $summary = app(TransactionListSummary::class);
+        $summaries = $summary->forDocuments($documents);
+        $showDrafts = $r->user()->hasPermissionTo('processing.documents.manage')
+            && in_array($f['kind'] ?? null, [null, 'dispatch', 'receipt'], true)
+            && in_array($f['status'] ?? null, [null, 'draft'], true)
+            && empty($f['q']);
+        $draftKind = match ($f['kind'] ?? null) {'dispatch' => 'out', 'receipt' => 'in', default => null};
+        $fabricDrafts = $showDrafts ? ProcessingFabricFlow::where('status', 'draft')->when($draftKind, fn ($q) => $q->where('kind', $draftKind))
+            ->latest('id')->paginate(10, ['*'], 'drafts_page')->withQueryString() : null;
+        $draftSummaries = $fabricDrafts ? $summary->forFabricDrafts($fabricDrafts->getCollection()) : [];
+
+        return view('module.processing::index', compact('documents', 'kind', 'page', 'summaries', 'fabricDrafts', 'draftSummaries'));
     }
 
     public function overview(ProcessingWorkspace $workspace)
@@ -99,7 +111,9 @@ class ProcessingController extends Controller
         $nextStep = $kind === 'receipt' ? $header->job->lines->firstWhere('line_no', $header->lines->max('step.line_no') + 1) : null;
         $fabricFlow = ProcessingFabricFlow::with('onwardDocument')->where('document_id', $document->id)->orWhere('onward_document_id', $document->id)->first();
 
-        return view('module.processing::show', compact('document', 'header', 'kind', 'service', 'related', 'progress', 'page', 'canReceive', 'canBill', 'nextStep', 'fabricFlow'));
+        $relatedSummaries = app(TransactionListSummary::class)->forDocuments($related);
+
+        return view('module.processing::show', compact('document', 'header', 'kind', 'service', 'related', 'relatedSummaries', 'progress', 'page', 'canReceive', 'canBill', 'nextStep', 'fabricFlow'));
     }
 
     public function action(ProcessingActionRequest $r, Document $document, string $action, ProcessingService $s)
@@ -171,7 +185,7 @@ class ProcessingController extends Controller
     {
         $this->authorize('processing.viewAny');
         $f = $r->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from']);
-        $lines = ProcessingReceiptLine::with('receipt.document', 'receipt.vendor.role.party', 'step.service', 'step.billingUnit', 'output.lot.item')->whereHas('receipt.document', fn ($q) => $q->where('status', 'posted')->when($f['from'] ?? null, fn ($q, $v) => $q->whereDate('document_date', '>=', $v))->when($f['to'] ?? null, fn ($q, $v) => $q->whereDate('document_date', '<=', $v)))->latest('id')->paginate(25)->withQueryString();
+        $lines = ProcessingReceiptLine::with('receipt.document', 'receipt.vendor.role.party', 'step.service', 'step.inputItem.baseUnit', 'billingUnit', 'output.lot.item.baseUnit')->whereHas('receipt.document', fn ($q) => $q->where('status', 'posted')->when($f['from'] ?? null, fn ($q, $v) => $q->whereDate('document_date', '>=', $v))->when($f['to'] ?? null, fn ($q, $v) => $q->whereDate('document_date', '<=', $v)))->latest('id')->paginate(25)->withQueryString();
 
         return view('module.processing::reports', compact('lines'));
     }
@@ -181,6 +195,8 @@ class ProcessingController extends Controller
         $this->authorize('processing.viewAny');
         $sources = PartyOpenItem::with('journalLine.party', 'journalLine.document')->whereHas('journalLine.document.type', fn ($q) => $q->where('code', 'processing_bill'))->latest('id')->paginate(25);
 
-        return view('module.processing::payables', compact('sources'));
+        $summaries = app(TransactionListSummary::class)->forDocuments($sources->getCollection()->pluck('journalLine.document'));
+
+        return view('module.processing::payables', compact('sources', 'summaries'));
     }
 }

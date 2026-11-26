@@ -28,7 +28,7 @@ class ProcessingWorkspace
         'job' => ['path' => 'jobs', 'title' => 'Processing jobs', 'new' => 'New job', 'help' => 'Choose a published route, assign a vendor to each stage and review the agreed rates. Confirm the job to plan the work; it does not move fabric.'],
         'dispatch' => ['path' => 'dispatches', 'title' => 'Fabric Out history', 'new' => 'Fabric Out', 'help' => 'Fabric sent to vendors, including direct handovers from another vendor. Open an entry to receive its outstanding fabric.'],
         'receipt' => ['path' => 'receipts', 'title' => 'Fabric In history', 'new' => 'Fabric In', 'help' => 'Accepted processing results, returned fabric and direct transfers to the next vendor. Partial receipts leave the remainder with the original vendor.'],
-        'bill' => ['path' => 'bills', 'title' => 'Contractor bills', 'new' => 'New contractor bill', 'help' => 'Select an accepted processing receipt and enter the contractor invoice. The saved job rate determines the charge. Confirming records the amount owed, not a payment.'],
+        'bill' => ['path' => 'bills', 'title' => 'Contractor bills', 'new' => 'New contractor bill', 'help' => 'Select an accepted processing receipt and enter the actual invoice rate. Confirmation records the payable and applies the rate difference to the related cost.'],
     ];
 
     public static function route(string $kind, string $action = 'index'): string

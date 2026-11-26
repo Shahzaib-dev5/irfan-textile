@@ -114,14 +114,14 @@ only positive unbilled, unreturned receipt capacity is offered. The original
 receipt cost is suggested and displayed per base unit. Bill quantities use the
 item base unit, even when the order used a converted purchasing unit.
 
-Enter the real supplier invoice reference/date and due date, quantity and exact
-receipt-matched price/discount. Review, then post. Posting clears GRNI and creates
-one original payable source without another stock receipt. This basic workflow
-still excludes tax and price-variance/credit/payment workflows.
+Enter the real supplier invoice reference/date, due date, quantity, actual
+invoice rate and discount. Review the estimated difference before confirming.
+Posting clears the matched GRNI and creates a payable for the invoice total.
+The signed difference follows the stock cost lineage. See [bill cost adjustments](BILL_COST_ADJUSTMENTS.md).
 
-Example: receive 60 M, already bill 20 M and physically return 10 M. The remaining
-billable quantity is **60 - 20 - 10 = 30 M**. Fully billed/returned sources show
-no eligible new bill line. Drafts do not reserve bill capacity; posting rechecks it.
+Example: receive 60 M, physically return 10 M before billing and then bill 20 M.
+The remaining billable quantity is **60 − 10 − 20 = 30 M**. A return of previously
+billed fabric uses the supplier credit flow. Posting rechecks available quantities.
 
 **An unpaid supplier bill appears under Purchasing > Payable sources.** These
 are original obligations, not live settlement/aging balances. The bill link now
@@ -279,9 +279,9 @@ normal editable Goods Receipt draft whose lines have no purchase-order-line FK.
 Supplier, warehouse, stocked item, compatible unit, quantities, actual base-unit
 cost, lot/roll and receiving location are captured. The reason is optional.
 Entering or clearing a reason is recorded in the document's audit history.
-At posting, the existing inventory/GRNI journal and stock
-movement path are reused. Supplier bills still match accepted receipt quantities
-and exact recorded cost; returns still use the original receipt and position.
+At posting, the existing inventory/GRNI journal and stock movement path are
+reused. Supplier bills match accepted receipt quantities and post any invoice
+rate difference. Returns use the original receipt and position.
 
 Files: `PurchasingWorkspace`, `PurchasingService`, `PurchasingController`,
 `SavePurchaseRequest`, and the Purchasing form, list, source and detail views.
@@ -293,8 +293,9 @@ balance or payable cache was added.
 
 PHP 8.4 syntax lint, Pint, Blade view compilation and the six receipt routes
 passed. The automated test suite and browser flow were not run for this follow-up.
-Exact MySQL 8.4 and live operator acceptance remain pending. No variance handling
-is added: the bill must match the actual cost recorded on the direct receipt.
+Exact MySQL 8.4 and live operator acceptance remain pending for this earlier
+receipt-screen follow-up. See [bill cost adjustments](BILL_COST_ADJUSTMENTS.md)
+for current invoice rate handling.
 Suggested commit: `feat: receive purchases without purchase orders`.
 
 ## Inline textile item creation

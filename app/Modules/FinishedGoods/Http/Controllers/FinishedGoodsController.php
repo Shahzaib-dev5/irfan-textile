@@ -8,6 +8,7 @@ use App\Models\ManufacturingBatch;
 use App\Models\ProductPackSpec;
 use App\Models\StockCostLayer;
 use App\Models\StockPosition;
+use App\Modules\Core\Services\TransactionListSummary;
 use App\Modules\FinishedGoods\Http\Requests\FinishedQualityRequest;
 use App\Modules\FinishedGoods\Http\Requests\PackingActionRequest;
 use App\Modules\FinishedGoods\Http\Requests\PackingRequest;
@@ -49,7 +50,9 @@ class FinishedGoodsController extends Controller
         $f = $r->validate(['q' => 'nullable|string|max:100', 'status' => 'nullable|in:draft,posted,cancelled']);
         $records = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'finished-goods'))->when($f['q'] ?? null, fn ($q, $v) => $q->where('number', 'like', '%'.$v.'%'))->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v))->latest('id')->paginate(20)->withQueryString();
 
-        return view('module.finished-goods::index', compact('records'));
+        $summaries = app(TransactionListSummary::class)->forDocuments($records);
+
+        return view('module.finished-goods::index', compact('records', 'summaries'));
     }
 
     public function form(Request $r, FinishedGoodsWorkspace $w)

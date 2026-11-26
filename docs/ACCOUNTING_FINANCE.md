@@ -1,5 +1,10 @@
 # Phase 12 — Accounting and finance
 
+Matched Supplier Bill and Vendor Bill confirmation can record invoice rates that
+differ from the goods or processing receipt. The bill clears the matched accrual,
+posts the actual payable and applies the signed cost difference. See
+[bill cost adjustments](BILL_COST_ADJUSTMENTS.md).
+
 Company expenses have a dedicated Finance tab at `/accounting/finance/expenses/create`.
 The form selects a company cashbox or bank account, an active expense GL account,
 amount, date and evidence. Authorized finance configurators can create a new

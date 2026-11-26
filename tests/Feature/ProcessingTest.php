@@ -34,6 +34,48 @@ use Tests\TestCase;
 
 class ProcessingTest extends TestCase
 {
+    public function test_vendor_invoice_rate_follows_finished_suits_cogs_and_customer_returns(): void
+    {
+        $receipt = $this->processingReceipt($this->dispatch($this->job(), $this->position($this->opening())));
+        $source = \App\Models\ProcessingReceipt::findOrFail($receipt->id)->lines->sole();
+        $variant = \App\Models\ProductVariant::factory()->create();
+        $this->seed(\Database\Seeders\SalesConfigurationSeeder::class);
+        $finished = app(\App\Modules\Inventory\Services\PhysicalSuitStock::class)->confirm($this->admin->id, [
+            'request_key'=>(string) Str::uuid(), 'source'=>'made','document_date'=>$this->date, 'product_variant_id'=>$variant->id,
+            'quantity'=>'10','warehouse_location_id'=>$this->source->id, 'batch_number'=>'LATE-VENDOR-RATE','quality_status'=>'released',
+            'remarks'=>'Convert processed stock before the vendor invoice arrives.',
+            'materials'=>[['stock_position_id'=>$source->output_stock_position_id,'quantity'=>'100']],
+        ]);
+        $position = \App\Models\ProductionOutputLine::where('document_id', $finished->id)->sole()->stock_position_id;
+        $party = \App\Models\Party::create(['code'=>'RATE-CUSTOMER','legal_name'=>'Costing test customer','party_kind'=>'organization','is_active'=>true]);
+        $customer = \App\Models\PartyRole::create(['party_id'=>$party->id,'party_role_type_id'=>\App\Models\PartyRoleType::where('code','customer')->value('id'),'is_active'=>true]);
+        \App\Models\CustomerProfile::create(['party_role_id'=>$customer->id,'payment_term_id'=>\App\Models\PaymentTerm::firstOrFail()->id,'credit_limit'=>'5000','credit_hold'=>false]);
+        $sales = app(\App\Modules\Sales\Services\SalesService::class);
+        $saleData = fn ($kind, $lines) => ['kind'=>$kind,'document_date'=>$this->date,'idempotency_key'=>(string) Str::uuid(), 'customer_party_role_id'=>$customer->id,
+            'warehouse_id'=>$this->source->warehouse_id,'ship_to_snapshot'=>'Test delivery address','reason'=>'Customer returned a suit','lines'=>$lines];
+        $order = $sales->confirm($this->admin->id, $saleData('order', [['item_id'=>$variant->item_id,'quantity'=>'4','unit_price'=>'200']]));
+        $orderLine = \App\Models\SalesOrder::findOrFail($order->id)->lines->sole();
+        $dispatch = $sales->confirm($this->admin->id, $saleData('dispatch', [['sales_order_line_id'=>$orderLine->id,'stock_position_id'=>$position,'base_quantity'=>'4']]));
+        $dispatchLine = \App\Models\SalesDispatch::findOrFail($dispatch->id)->lines->sole();
+        $returnData = fn ($lot) => $saleData('return', [['sales_dispatch_line_id'=>$dispatchLine->id,'base_quantity'=>'1','warehouse_location_id'=>$this->source->id,'lot_number'=>$lot,'condition_code'=>'saleable']]);
+        $priorReturn = $sales->confirm($this->admin->id, $returnData('BEFORE-RATE-BILL'));
+        $this->assertSame('120.0000', (string) InventoryValueEntry::where('document_id',$priorReturn->id)->sum('amount_pkr'));
+
+        $input = ['kind'=>'bill','document_date'=>$this->date,'idempotency_key'=>(string) Str::uuid(), 'vendor_party_role_id'=>$this->vendor->id,
+            'supplier_invoice_number'=>'ADJUSTED-VENDOR-RATE','supplier_invoice_date'=>$this->date,'due_on'=>$this->date,
+            'lines'=>[['processing_receipt_line_id'=>$source->id,'quantity'=>'100','unit_price'=>'3']]];
+        $bill = $this->processing->confirm($this->admin->id, $input);
+        $this->assertSame($bill->id, $this->processing->confirm($this->admin->id, $input)->id);
+        $this->assertSame('300.0000', \App\Models\PartyOpenItem::sole()->original_amount);
+        $this->assertDatabaseHas('purchase_invoice_processing_matches', ['processing_receipt_line_id'=>$source->id,'net_amount'=>'300.0000','accrued_value_relieved'=>'200.0000']);
+        $this->assertEqualsCanonicalizing(['60.0000','10.0000'], InventoryValueEntry::where('document_id',$bill->id)->pluck('amount_pkr')->all());
+        $cogs = \App\Models\PostingAccount::where('purpose_code','sales_cogs')->value('ledger_account_id');
+        $this->assertDatabaseHas('journal_lines', ['journal_entry_id'=>$bill->id,'ledger_account_id'=>$cogs,'debit'=>'30.0000']);
+        $afterReturn = $sales->confirm($this->admin->id, $returnData('AFTER-RATE-BILL'));
+        $this->assertSame('130.0000', (string) InventoryValueEntry::where('document_id',$afterReturn->id)->sum('amount_pkr'));
+        $this->assertSame([], app(\App\Modules\Inventory\Services\InventoryInquiry::class)->reconciliation());
+    }
+
     use ProcessingFixtures,RefreshDatabase;
 
     protected function setUp(): void
@@ -197,6 +239,10 @@ class ProcessingTest extends TestCase
         foreach (['/processing/documents', '/processing/routes', '/processing/custody', '/processing/reports', '/processing/documents/create?kind=job&route='.$this->route->id, '/processing/documents/create?kind=dispatch&job='.$j->id, '/processing/documents/create?kind=receipt&job='.$j->id, '/processing/documents/create?kind=bill'] as $url) {
             $this->get($url)->assertOk();
         }
+        $this->get(route('processing.dispatches.index'))->assertOk()
+            ->assertSeeInOrder([$d->number, $this->vendor->party->legal_name, $this->item->name, 'Sent 100 M']);
+        $this->get(route('processing.receipts.index'))->assertOk()->assertSee('Received 100 M');
+        $this->get(route('processing.bills.index'))->assertOk()->assertSee('Billed 100 M');
         foreach ([$j, $d, $r, $bill] as $doc) {
             $this->get(route('processing.show', $doc))->assertOk();
             $this->get(route('processing.print', $doc))->assertOk();

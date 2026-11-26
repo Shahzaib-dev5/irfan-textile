@@ -74,7 +74,9 @@ class DirectVendorBillTest extends TestCase
         $this->assertDatabaseCount('direct_vendor_bills', 1);
         $this->assertDatabaseCount('payments', 1);
         $this->assertDatabaseCount('settlement_allocations', 1);
-        $this->get(route('finance.direct-vendor-bills.index'))->assertOk()->assertSee($document->number)->assertSee('DIRECT-123');
+        $this->get(route('finance.direct-vendor-bills.index'))->assertOk()->assertSee($document->number)->assertSee('DIRECT-123')
+            ->assertSee('Dupatta')->assertSee('100 M');
+        $this->get(route('finance.report', ['report' => 'open']))->assertOk()->assertSee('Dupatta')->assertSee('100 M');
         $this->get(route('finance.show', $document))->assertOk()->assertSee('Dupatta')->assertSee('Outstanding PKR 1400.0000');
         $this->get(route('finance.document', [$document, 'print']))->assertOk()->assertSee('Dyeing - navy blue batch')->assertSee('1400.0000');
         $pdf = $this->get(route('finance.document', [$document, 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');

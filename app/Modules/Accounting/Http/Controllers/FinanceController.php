@@ -26,6 +26,7 @@ use App\Modules\Accounting\Services\FinanceReports;
 use App\Modules\Accounting\Services\FinanceService;
 use App\Modules\Accounting\Services\SupplierCreditService;
 use App\Modules\Core\Services\TransactionDocumentRenderer;
+use App\Modules\Core\Services\TransactionListSummary;
 use App\Modules\Inventory\Services\InventoryGuard;
 use App\Policies\FinancePolicy;
 use Illuminate\Http\Request;
@@ -82,7 +83,9 @@ class FinanceController extends Controller
         $filters = $request->validate(['search' => 'nullable|string|max:100']);
         $documents = Document::with('type', 'journal')->where(fn ($q) => $q->whereHas('journal')->orWhereHas('type', fn ($q) => $q->where('module_code', 'accounting')))->when($filters['search'] ?? null, fn ($q, $s) => $q->where('number', 'like', '%'.$s.'%'))->orderByDesc('id')->paginate(30)->withQueryString();
 
-        return view('module.accounting::finance.index', compact('documents'));
+        $summaries = app(TransactionListSummary::class)->forDocuments($documents, $request->user());
+
+        return view('module.accounting::finance.index', compact('documents', 'summaries'));
     }
 
     public function create(Request $request)
@@ -179,8 +182,14 @@ class FinanceController extends Controller
         });
         $accounts = LedgerAccount::orderBy('code')->get();
         $parties = Party::orderBy('legal_name')->get();
+        $sources = match ($type) {
+            'open' => $result->getCollection()->pluck('journalLine.document'),
+            'ledger', 'party' => Document::with('type')->whereKey($result['rows']->pluck('journal_entry_id')->unique()->values()->all())->get(),
+            default => [],
+        };
+        $summaries = app(TransactionListSummary::class)->forDocuments($sources, $request->user());
 
-        return view('module.accounting::finance.report', compact('type', 'from', 'to', 'result', 'accounts', 'parties'));
+        return view('module.accounting::finance.report', compact('type', 'from', 'to', 'result', 'accounts', 'parties', 'summaries'));
     }
 
     public function bank(Request $request)

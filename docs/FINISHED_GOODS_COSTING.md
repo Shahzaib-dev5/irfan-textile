@@ -147,7 +147,8 @@ signed ledger facts both participate; a later reversal does not erase the origin
 issue. Original acquisition reports stop at that receipt document's last value
 entry. Current remaining inventory is a separate all-signed-entry carrying value.
 Master labels/inspection state are current; monetary source facts and IDs remain
-historical. No future late-cost propagation/editor is claimed by this read model.
+historical. Posted invoice-rate differences enter current carrying cost as separate
+value entries. See [bill cost adjustments](BILL_COST_ADJUSTMENTS.md).
 
 Costing recursively allocates PKR amounts only, never sums meters, suits and kilos
 as a cost weight. Production/processing charges already carried by material are

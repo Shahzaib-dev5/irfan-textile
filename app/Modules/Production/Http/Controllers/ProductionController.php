@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BillOfMaterial;
 use App\Models\Document;
 use App\Models\ManufacturingBatch;
+use App\Modules\Core\Services\TransactionListSummary;
 use App\Modules\Production\Http\Requests\BomRequest;
 use App\Modules\Production\Http\Requests\ProductionActionRequest;
 use App\Modules\Production\Http\Requests\ProductionRequest;
@@ -42,7 +43,9 @@ class ProductionController extends Controller
         $f = $r->validate(['q' => 'nullable|string|max:100', 'status' => 'nullable|in:draft,posted,cancelled']);
         $documents = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'production')->where('code', 'production_'.$kind))->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))->when($f['q'] ?? null, fn ($q, $term) => $q->where('number', 'like', '%'.$term.'%'))->latest('id')->paginate(20)->withQueryString();
 
-        return view('module.production::index', compact('documents', 'kind'));
+        $summaries = app(TransactionListSummary::class)->forDocuments($documents);
+
+        return view('module.production::index', compact('documents', 'kind', 'summaries'));
     }
 
     public function boms(ProductionWorkspace $w)

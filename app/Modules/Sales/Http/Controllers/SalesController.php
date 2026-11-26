@@ -5,6 +5,7 @@ namespace App\Modules\Sales\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\Document;
 use App\Models\PartyRole;
+use App\Modules\Core\Services\TransactionListSummary;
 use App\Modules\Sales\Http\Requests\SalesActionRequest;
 use App\Modules\Sales\Http\Requests\SalesDocumentRequest;
 use App\Modules\Sales\Services\SalesService;
@@ -25,7 +26,10 @@ class SalesController extends Controller
     {
         $f = $r->validate(['kind' => 'nullable|in:order,dispatch,invoice,return,credit', 'status' => 'nullable|in:draft,posted,cancelled', 'q' => 'nullable|string|max:100']);
 
-        return view('module.sales::index', ['records' => $this->workspace->documents($f), 'kind' => $f['kind'] ?? 'order']);
+        $records = $this->workspace->documents($f);
+        $summaries = app(TransactionListSummary::class)->forDocuments($records);
+
+        return view('module.sales::index', ['records' => $records, 'kind' => $f['kind'] ?? 'order', 'summaries' => $summaries]);
     }
 
     public function create(Request $r)
@@ -49,7 +53,11 @@ class SalesController extends Controller
 
     public function history(PartyRole $customer)
     {
-        return view('module.sales::history', $this->workspace->history($customer));
+        $data = $this->workspace->history($customer);
+        $documents = $data['records']->getCollection()->merge($data['customerLedger']->getCollection()->pluck('document'));
+        $data['summaries'] = app(TransactionListSummary::class)->forDocuments($documents);
+
+        return view('module.sales::history', $data);
     }
 
     public function store(SalesDocumentRequest $r)

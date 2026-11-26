@@ -10,4 +10,9 @@ class PurchaseCreditNoteLine extends InventoryDocumentPart
     {
         return $this->belongsTo(Document::class);
     }
+
+    public function invoiceLine(): BelongsTo
+    {
+        return $this->belongsTo(PurchaseInvoiceLine::class, 'purchase_invoice_line_id');
+    }
 }

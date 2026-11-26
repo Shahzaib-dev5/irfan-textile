@@ -71,7 +71,7 @@ class PurchasingWorkspace
         foreach ($receiptLines as $line) {
             $returned = $service->returned($line->id);
             $matched = $service->matched($line->id);
-            $receiptCapacity[$line->id] = ['returned' => $returned, 'billed' => $matched, 'billable' => bcsub(bcsub($line->accepted_base_quantity, $returned, 6), $matched, 6), 'returnable' => bcsub($line->accepted_base_quantity, $returned, 6)];
+            $receiptCapacity[$line->id] = ['returned' => $returned, 'billed' => $matched, 'billable' => bcsub(bcsub($line->accepted_base_quantity, $service->unbilledReturned($line->id), 6), $matched, 6), 'returnable' => bcsub($line->accepted_base_quantity, $returned, 6)];
         }
         // Retain draft sources when editing, including exhausted sources for clear validation.
         if (! $header) {
@@ -104,7 +104,7 @@ class PurchasingWorkspace
     public function next(Document $document, string $kind, mixed $header, PurchasingService $service): array
     {
         $canReceive = $kind === 'order' && $document->status === 'posted' && ! $service->closed($document->id) && $header->lines->contains(fn ($l) => bccomp($l->base_quantity, $service->accepted($l->id), 6) > 0);
-        $canBill = $kind === 'receipt' && $document->status === 'posted' && $header->lines->contains(fn ($l) => bccomp(bcsub(bcsub($l->accepted_base_quantity, $service->returned($l->id), 6), $service->matched($l->id), 6), '0', 6) > 0);
+        $canBill = $kind === 'receipt' && $document->status === 'posted' && $header->lines->contains(fn ($l) => bccomp(bcsub(bcsub($l->accepted_base_quantity, $service->unbilledReturned($l->id), 6), $service->matched($l->id), 6), '0', 6) > 0);
 
         return compact('canReceive', 'canBill');
     }

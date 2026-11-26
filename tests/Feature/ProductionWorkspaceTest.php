@@ -35,7 +35,8 @@ class ProductionWorkspaceTest extends TestCase
 
     public function test_guided_screens_forms_progress_pdf_and_confirmation_work(): void
     {
-        $this->fixture('overview', $this->get('/production')->assertOk()->assertSee('production-sidebar-links')->assertSee('From processed fabric to finished suits'));
+        $this->get('/production')->assertRedirect(route('production.batches.index'));
+        $this->fixture('overview', $this->get(route('production.batches.index'))->assertOk()->assertSee('production-sidebar-links'));
         $this->fixture('bom', $this->get(route('production.boms'))->assertOk()->assertSee('Publish new recipe version'));
         $this->fixture('batch', $this->get(route('production.batches.create'))->assertOk()->assertSee('Confirm production batch'));
         $this->post(route('production.batches.store'), ['intent' => 'confirm', 'document_date' => $this->date, 'idempotency_key' => $key = (string) Str::uuid(), 'bill_of_material_id' => $this->bom->id, 'planned_output_quantity' => '100'])->assertRedirect()->assertSessionHasNoErrors();
@@ -44,9 +45,8 @@ class ProductionWorkspaceTest extends TestCase
         $this->fixture('report', $this->get(route('production.reports.create', ['batch' => $batch->id]))->assertOk()->assertSee('Actual materials consumed')->assertSee('Confirm production report'));
         $this->fixture('show', $this->get(route('production.show', $batch))->assertOk()->assertSee('Coordinate embroidery / finishing')->assertSee('Download PDF'));
         $this->fixture('progress', $this->get(route('production.progress', ['batch' => $batch->id]))->assertOk()->assertSee('Intermediate work-in-progress stock'));
-        foreach (['production.batches.index', 'production.reports.index'] as $route) {
-            $this->get(route($route))->assertOk();
-        }
+        $this->get(route('production.batches.index'))->assertOk()
+            ->assertSee($this->variant->item->name)->assertSee('Planned output 100 SUIT');
         $pdf = $this->get(route('production.pdf', $batch))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
         $this->get(route('production.print', $batch))->assertOk()->assertSee('Manufacturing Batch')->assertDontSee('sidebar');
@@ -55,6 +55,7 @@ class ProductionWorkspaceTest extends TestCase
         $data['intent'] = 'confirm';
         $this->post(route('production.reports.store'), $data)->assertRedirect()->assertSessionHasNoErrors();
         $report = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
+        $this->get(route('production.reports.index'))->assertOk()->assertSee('Produced 50 SUIT')->assertSee('Used 300 M');
         $reportPdf = $this->get(route('production.pdf', $report))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $reportPdf->getContent());
         $this->get(route('production.print', $report))->assertOk()->assertSee('Production Consumption and Output')->assertSee('300.000000');

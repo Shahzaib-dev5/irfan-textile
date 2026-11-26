@@ -71,6 +71,7 @@ $voucherTabs = [
 <nav aria-label="Modules" class="border-b border-line bg-white px-4 sm:px-7">
     <div class="flex gap-1 overflow-x-auto py-2">
         @foreach($modules as $key => [$label, $route, $parameters, $permission])
+            @continue(in_array($key, ['production', 'finished-goods'], true))
             @if(($permission && $user->hasPermissionTo($permission)) || ($key === 'parties' && $canSeeParties))
                 <a target="_blank" rel="noopener" href="{{ route($route, $parameters) }}" @if($activeModule === $key) aria-current="page" @endif class="whitespace-nowrap rounded-lg px-3 py-2 text-sm {{ $activeModule === $key ? 'bg-emerald-50 font-semibold text-brand' : 'text-slate-600 hover:bg-slate-50' }}">{{ $label }}</a>
             @endif

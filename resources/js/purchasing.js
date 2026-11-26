@@ -40,6 +40,10 @@ export function purchasingDocument(config) {
             if (this.kind === 'bill') line.unit_price = this.receipt(line).cost || '';
             if (this.kind === 'return') { const positions = this.positionsFor(line); line.stock_position_id = positions.length === 1 ? positions[0].id : ''; }
         },
+        billDifference(line) {
+            const quantity = Number(line.quantity || 0);
+            return (quantity * (Number(line.unit_price || 0) - Number(this.receipt(line).cost || 0)) - Number(line.discount_amount || 0)).toLocaleString('en-PK', { maximumFractionDigits: 4 });
+        },
         returnLimit(line) { return Math.max(0, Math.min(Number(this.position(line).available || 0), Number(this.receipt(line).returnable || 0))); },
     };
 }

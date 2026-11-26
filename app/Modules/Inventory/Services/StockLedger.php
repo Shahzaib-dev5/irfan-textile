@@ -138,7 +138,7 @@ class StockLedger
         return $allocation;
     }
 
-    public function value(Document $document, StockCostLayer $layer, InventoryLayerAllocation $allocation, string $amount, string $reason, ?int $original = null): ?InventoryValueEntry
+    public function value(Document $document, StockCostLayer $layer, ?InventoryLayerAllocation $allocation, string $amount, string $reason, ?int $original = null): ?InventoryValueEntry
     {
         if (bccomp($amount, '10000000000000000', 4) >= 0 || bccomp($amount, '-10000000000000000', 4) <= 0) {
             InventoryGuard::fail('The evidenced value exceeds the supported money precision.');
@@ -147,7 +147,7 @@ class StockLedger
             return null;
         }
 
-        return InventoryValueEntry::create(['document_id' => $document->id, 'sequence' => 1 + (int) InventoryValueEntry::where('document_id', $document->id)->max('sequence'), 'stock_cost_layer_id' => $layer->id, 'inventory_layer_allocation_id' => $allocation->id, 'amount_pkr' => $amount, 'value_reason' => $reason, 'reversal_of_value_entry_id' => $original]);
+        return InventoryValueEntry::create(['document_id' => $document->id, 'sequence' => 1 + (int) InventoryValueEntry::where('document_id', $document->id)->max('sequence'), 'stock_cost_layer_id' => $layer->id, 'inventory_layer_allocation_id' => $allocation?->id, 'amount_pkr' => $amount, 'value_reason' => $reason, 'reversal_of_value_entry_id' => $original]);
     }
 
     public function receipt(Document $document, StockMovement $movement, string $quantity, string $amount, ?string $fifoDate = null): StockCostLayer
@@ -168,6 +168,7 @@ class StockLedger
         if (bccomp($quantity, $layer->remaining_quantity, 6) > 0) {
             InventoryGuard::fail('FIFO plan is stale; edit the draft to refresh its allocation.');
         }
+        $this->requireCurrentCostDate($layer, $document->document_date->format('Y-m-d'));
         $remainingValue = bcadd((string) $layer->values()->sum('amount_pkr'), '0', 4);
         if (bccomp($remainingValue, '0', 4) < 0) {
             InventoryGuard::fail('FIFO carrying value is negative.');
@@ -177,6 +178,13 @@ class StockLedger
         $this->value($document, $layer, $allocation, D::negative($amount, 4), 'issue');
 
         return [$allocation, $amount];
+    }
+
+    public function requireCurrentCostDate(StockCostLayer $layer, string $date): void
+    {
+        if ($layer->values()->where('value_reason', 'late_cost')->whereIn('document_id', Document::where('document_date', '>', $date)->select('id'))->exists()) {
+            InventoryGuard::fail('The posting date cannot precede an applied invoice cost difference on this stock layer.');
+        }
     }
 
     public function link(Document $document, InventoryLayerAllocation $source, string $cost, ?int $target, ?int $expense, string $fraction = '1'): void

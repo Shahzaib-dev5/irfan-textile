@@ -55,6 +55,7 @@ class FinanceTest extends TestCase
 
     public function test_finance_groups_voucher_links_for_users_with_post_access(): void
     {
+        $bill = $this->billItem()->journalLine->document;
         $response = $this->get(route('finance.create', ['kind' => 'payment']))->assertOk();
         $response->assertSee('aria-controls="finance-voucher-menu"', false);
         $this->assertSame(1, preg_match('/id="finance-voucher-menu"[^>]*>(.*?)<\/div>/s', $response->getContent(), $menu));
@@ -69,6 +70,13 @@ class FinanceTest extends TestCase
         $this->actingAs($viewer)->get(route('finance.index'))->assertOk()
             ->assertDontSee('finance-voucher-menu')->assertDontSee('finance-sidebar-voucher-links')
             ->assertSee('General ledger statement');
+        $this->get(route('finance.report', ['report' => 'open']))->assertOk()->assertSee($bill->number)
+            ->assertSee($this->supplier->party->legal_name)->assertDontSee($this->item->name);
+        $ledgerUrl = route('finance.report', ['report' => 'ledger', 'from' => $this->date, 'to' => $this->date]);
+        $this->get($ledgerUrl)->assertOk()->assertSee($bill->number)->assertDontSee($this->item->name);
+        $this->actingAs($this->admin)->get(route('finance.report', ['report' => 'open']))->assertOk()
+            ->assertSee($this->item->name)->assertSee('Billed 100 M');
+        $this->get($ledgerUrl)->assertOk()->assertSee($this->item->name)->assertSee('Billed 100 M');
     }
 
     public function test_guided_party_forms_show_existing_advance_and_keep_advanced_form_available(): void

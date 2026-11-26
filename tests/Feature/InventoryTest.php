@@ -238,7 +238,8 @@ class InventoryTest extends TestCase
         foreach (['inventory.index', 'inventory.documents.index', 'inventory.movements', 'inventory.reconciliation', 'warehouses.index', 'warehouses.create'] as $route) {
             $this->get(route($route))->assertOk();
         }
-        $this->get(route('warehouses.create', ['location' => 1]))->assertOk();
+        $this->get(route('inventory.documents.index'))->assertOk()->assertSee($this->item->name)
+            ->assertSee('Moved 2 M')->assertSee($this->source->warehouse->name.' → '.$this->destination->warehouse->name);
         $this->get(route('inventory.documents.create'))->assertOk();
         $this->get(route('inventory.documents.create', ['kind' => 'transfer']))->assertOk();
         $this->get(route('inventory.documents.show', $opening))->assertOk();

@@ -21,6 +21,7 @@ use App\Models\Unit;
 use App\Models\Warehouse;
 use App\Models\WarehouseLocation;
 use App\Modules\Catalog\Services\CatalogService;
+use App\Modules\Core\Services\TransactionListSummary;
 use App\Modules\Purchasing\Http\Requests\PurchaseActionRequest;
 use App\Modules\Purchasing\Http\Requests\SavePurchaseRequest;
 use App\Modules\Purchasing\Services\PurchasingService;
@@ -50,7 +51,9 @@ class PurchasingController extends Controller
         })->latest('id')->paginate(25)->withQueryString();
         $suppliers = $this->suppliers();
 
-        return view('module.purchasing::index', compact('documents', 'suppliers', 'kind', 'page'));
+        $summaries = app(TransactionListSummary::class)->forDocuments($documents);
+
+        return view('module.purchasing::index', compact('documents', 'suppliers', 'kind', 'page', 'summaries'));
     }
 
     public function overview()
@@ -176,6 +179,8 @@ class PurchasingController extends Controller
         $this->allowed('viewAny');
         $sources = PartyOpenItem::with(['journalLine.account', 'journalLine.party', 'journalLine.document'])->whereHas('journalLine.document.type', fn ($q) => $q->where('code', 'purchase_invoice')->where('module_code', 'purchasing'))->whereHas('journalLine.account', fn ($q) => $q->where('control_type', 'party_payable'))->latest('id')->paginate(25);
 
-        return view('module.purchasing::payables', compact('sources'));
+        $summaries = app(TransactionListSummary::class)->forDocuments($sources->getCollection()->pluck('journalLine.document'));
+
+        return view('module.purchasing::payables', compact('sources', 'summaries'));
     }
 }
