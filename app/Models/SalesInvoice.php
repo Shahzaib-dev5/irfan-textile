@@ -28,8 +28,13 @@ class SalesInvoice extends InventoryDocumentPart
         return $this->belongsTo(PartyRole::class, 'customer_party_role_id', 'id');
     }
 
+    public function directReceipt(): BelongsTo
+    {
+        return $this->belongsTo(Document::class, 'direct_receipt_document_id');
+    }
+
     protected function casts(): array
     {
-        return ['due_on' => 'date', 'net_amount' => 'decimal:4', 'gross_amount' => 'decimal:4'];
+        return ['due_on' => 'date', 'is_direct_sale' => 'boolean', 'net_amount' => 'decimal:4', 'gross_amount' => 'decimal:4'];
     }
 }

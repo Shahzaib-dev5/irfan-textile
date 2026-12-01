@@ -149,11 +149,27 @@ class TransactionListSummary
         $outgoing = $drafts->where('kind', 'out');
         $positions = StockPosition::with('lot.item.baseUnit')->whereKey($outgoing->pluck('details.source_stock_position_id')->filter()->all())->get()->keyBy('id');
         $services = VendorService::with('vendor.role.party', 'processingService')->whereKey($outgoing->pluck('details.vendor_service_id')->filter()->all())->get()->keyBy('id');
-        $dispatches = ProcessingDispatchLine::with('dispatch.vendor.role.party', 'step.outputItem.baseUnit', 'step.service')
-            ->whereKey($drafts->where('kind', 'in')->pluck('details.processing_dispatch_line_id')->filter()->all())->get()->keyBy('id');
+        $incoming = $drafts->where('kind', 'in');
+        $dispatchIds = $incoming->pluck('details.processing_dispatch_line_id')
+            ->merge($incoming->flatMap(fn ($draft) => array_column($draft->details['receipt_lines'] ?? [], 'processing_dispatch_line_id')))
+            ->filter()->unique()->values();
+        $dispatches = ProcessingDispatchLine::with('dispatch.vendor.role.party', 'step.inputItem.baseUnit', 'step.outputItem.baseUnit', 'step.service')
+            ->whereKey($dispatchIds->all())->get()->keyBy('id');
 
         return $drafts->mapWithKeys(function ($draft) use ($positions, $services, $dispatches) {
             $details = $draft->details;
+            if (isset($details['receipt_lines'])) {
+                $party = $dispatches->get($details['receipt_lines'][0]['processing_dispatch_line_id'])?->dispatch?->vendor?->role?->party?->legal_name;
+                $lines = collect($details['receipt_lines'])->map(function ($fields) use ($dispatches) {
+                    $dispatch = $dispatches->get($fields['processing_dispatch_line_id']);
+                    $item = ($fields['disposition'] ?? 'accepted') === 'accepted' ? $dispatch?->step?->outputItem : $dispatch?->step?->inputItem;
+                    $unit = $fields['return_unit_code'] ?? $item?->baseUnit?->code;
+
+                    return $this->line($item, $fields['output_quantity'], $unit === 'SUIT' ? 'SET' : $unit, 'To receive', $dispatch?->step?->service?->name);
+                });
+
+                return [$draft->id => $this->summary($party, $lines)];
+            }
             $label = $details['fabric_type'] ?? null;
             if ($draft->kind === 'out') {
                 $position = $positions->get($details['source_stock_position_id'] ?? null);

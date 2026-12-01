@@ -32,6 +32,7 @@ Route::middleware(['auth', 'active.user', 'permission:processing.documents.view'
     Route::get('/types', [C::class, 'types'])->name('services.index');
     Route::post('/routes', [C::class, 'createRoute'])->middleware('permission:processing.routes.manage')->name('routes.store');
     Route::post('/routes/{route}/publish', [C::class, 'publish'])->middleware('permission:processing.routes.manage')->name('routes.publish');
+    Route::post('/routes/{route}/link-inputs', [C::class, 'linkDraftInputs'])->middleware('permission:processing.routes.manage')->name('routes.link-inputs');
     Route::post('/services', [C::class, 'createService'])->middleware('permission:processing.routes.manage')->name('services.store');
     Route::get('/custody', [C::class, 'custody'])->name('custody');
     Route::get('/reports', [C::class, 'reports'])->name('reports');

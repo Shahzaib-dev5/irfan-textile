@@ -23,4 +23,19 @@ class ProcessingRouteVersion extends InventoryRecord
     {
         return $this->hasMany(ProcessingRouteStep::class)->orderBy('step_number');
     }
+
+    /** @return array<int, ProcessingRouteStep> Previous stage keyed by the ID of the stage with an unlinked input. */
+    public function unlinkedInputs(): array
+    {
+        $unlinked = [];
+        $previous = null;
+        foreach ($this->steps as $step) {
+            if ($previous && ! $step->independent_input && $step->input_item_id !== $previous->output_item_id) {
+                $unlinked[$step->id] = $previous;
+            }
+            $previous = $step;
+        }
+
+        return $unlinked;
+    }
 }

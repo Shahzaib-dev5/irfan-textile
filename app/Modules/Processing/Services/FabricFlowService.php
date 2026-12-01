@@ -4,6 +4,7 @@ namespace App\Modules\Processing\Services;
 
 use App\Models\Document;
 use App\Models\Item;
+use App\Models\ProcessingDispatch;
 use App\Models\ProcessingDispatchLine;
 use App\Models\ProcessingFabricFlow;
 use App\Models\ProcessingJob;
@@ -40,9 +41,13 @@ class FabricFlowService
             if (! $flow) {
                 break;
             }
+            $inputLineNo = $line->step->line_no;
+            $lineDetails = $inputLineNo === 1
+                ? $flow->details
+                : ($flow->details['additional_lines'][$inputLineNo - 2] ?? $flow->details);
             foreach (['fabric_type', 'color', 'design_reference', 'component_type'] as $attribute) {
-                if (! empty($flow->details[$attribute]) && ! isset($specs[$attribute])) {
-                    $specs[$attribute] = $flow->details[$attribute];
+                if (! empty($lineDetails[$attribute]) && ! isset($specs[$attribute])) {
+                    $specs[$attribute] = $lineDetails[$attribute];
                 }
             }
             if ($flow->kind === 'out') {
@@ -93,6 +98,15 @@ class FabricFlowService
                 return $set;
             }, $d['incomplete_sets']));
         }
+        if (isset($d['receipt_lines'])) {
+            $d['receipt_lines'] = array_values(array_map(function (array $line): array {
+                $line = array_map('strval', array_filter($line, fn ($v) => $v !== null && $v !== ''));
+                $line += ['loss_quantity' => '0', 'gain_quantity' => '0'];
+                ksort($line);
+
+                return $line;
+            }, $d['receipt_lines']));
+        }
         $d = array_map(fn ($v) => is_array($v) ? $v : (string) $v, $d);
         ksort($d);
         $hash = hash('sha256', json_encode($d, JSON_THROW_ON_ERROR));
@@ -117,6 +131,8 @@ class FabricFlowService
             $onward = null;
             if ($d['kind'] === 'out') {
                 $document = $this->out($actor, $d, $d['request_key']);
+            } elseif (isset($d['processing_dispatch_document_id'])) {
+                $document = $this->receiveChallan($actor, $d);
             } else {
                 [$document, $onward] = $this->receive($actor, $d);
             }
@@ -176,89 +192,56 @@ class FabricFlowService
 
     private function out(int $actor, array $d, string $key): Document
     {
+        if (! empty($d['additional_lines']) && ! empty($d['cut_before_dispatch'])) {
+            Guard::fail('Cut before dispatch must be confirmed separately; grouped Fabric Out accepts existing stock positions only.');
+        }
         if (! empty($d['cut_before_dispatch'])) {
             $cut = app(FabricCutting::class)->cut($actor, $d, $this->key($key, 'cutting'));
             $d['source_stock_position_id'] = $cut->id;
             $d['quantity'] = $d['cut_piece_quantity'];
         }
-        $position = StockPosition::with('lot.item.baseUnit')->findOrFail($d['source_stock_position_id']);
         $capability = VendorService::with('processingService.billingUnit')->findOrFail($d['vendor_service_id']);
         if ($capability->vendor_party_role_id !== (int) $d['vendor_party_role_id']) {
             Guard::fail('Choose a service belonging to the selected vendor.');
         }
         $d['contractor_location_id'] = $this->contractorLocation($actor, $capability->vendor_party_role_id, $d['contractor_location_id'] ?? null);
-        $output = $this->output($actor, $position->lot->item, $capability, $d);
-        $route = $this->routes->create($actor, ['route_code' => 'FO-'.str_replace('-', '', $key), 'name' => 'Fabric Out: '.$capability->processingService->name, 'steps' => [['processing_service_id' => $capability->processing_service_id, 'input_item_id' => $position->lot->item_id, 'output_item_id' => $output->id, 'planned_yield_ratio' => '1', 'permitted_normal_loss_fraction' => bcdiv(D::input($d['normal_loss_percent'] ?? '0'), '100', 10)]]]);
+        $lines = array_merge([array_intersect_key($d, array_flip(['source_stock_position_id', 'quantity', 'fabric_type', 'color', 'design_reference', 'component_type']))], $d['additional_lines'] ?? []);
+        $positions = [];
+        $routeSteps = [];
+        $jobLines = [];
+        foreach ($lines as $line) {
+            $line += array_intersect_key($d, array_flip(['fabric_type', 'color', 'design_reference', 'component_type']));
+            $position = StockPosition::with('lot.item.baseUnit')->findOrFail($line['source_stock_position_id']);
+            $output = $this->output($actor, $position->lot->item, $capability, $line);
+            $positions[] = $position;
+            $routeSteps[] = ['processing_service_id' => $capability->processing_service_id, 'input_item_id' => $position->lot->item_id, 'output_item_id' => $output->id, 'planned_yield_ratio' => '1', 'permitted_normal_loss_fraction' => bcdiv(D::input($d['normal_loss_percent'] ?? '0'), '100', 10)];
+            $jobLines[] = ['vendor_service_id' => $capability->id, 'rate_source' => 'dispatch', 'agreed_unit_rate_pkr' => $d['agreed_unit_rate_pkr'] ?? null, 'override_reason' => $d['override_reason'] ?? null, 'planned_input_quantity' => $line['quantity']];
+        }
+        $route = $this->routes->create($actor, ['route_code' => 'FO-'.str_replace('-', '', $key), 'name' => 'Fabric Out: '.$capability->processingService->name, 'steps' => $routeSteps], groupedFabricOut: true);
         $this->routes->publish($actor, $route->id);
-        $job = $this->processing->confirm($actor, ['kind' => 'job', 'document_date' => $d['document_date'], 'idempotency_key' => $this->key($key, 'job'), 'processing_route_version_id' => $route->id, 'manufacturing_batch_document_id' => $d['manufacturing_batch_document_id'] ?? null, 'planned_input_quantity' => $d['quantity'], 'instructions' => $d['instructions'] ?? null, 'lines' => [['vendor_service_id' => $capability->id, 'rate_source' => 'dispatch', 'agreed_unit_rate_pkr' => $d['agreed_unit_rate_pkr'] ?? null, 'override_reason' => $d['override_reason'] ?? null]]]);
+        $job = $this->processing->confirm($actor, ['kind' => 'job', 'document_date' => $d['document_date'], 'idempotency_key' => $this->key($key, 'job'), 'processing_route_version_id' => $route->id, 'manufacturing_batch_document_id' => $d['manufacturing_batch_document_id'] ?? null, 'planned_input_quantity' => $lines[0]['quantity'], 'instructions' => $d['instructions'] ?? null, 'lines' => $jobLines]);
 
-        return $this->processing->confirm($actor, ['kind' => 'dispatch', 'document_date' => $d['document_date'], 'idempotency_key' => $this->key($key, 'dispatch'), 'processing_job_document_id' => $job->id, 'vendor_party_role_id' => $capability->vendor_party_role_id, 'lines' => [['processing_job_step_id' => ProcessingJob::findOrFail($job->id)->lines->first()->id, 'source_stock_position_id' => $position->id, 'contractor_location_id' => $d['contractor_location_id'], 'quantity' => $d['quantity']]]]);
+        $steps = ProcessingJob::findOrFail($job->id)->lines->values();
+        $dispatchLines = collect($lines)->map(fn ($line, $index) => ['processing_job_step_id' => $steps[$index]->id, 'source_stock_position_id' => $positions[$index]->id, 'contractor_location_id' => $d['contractor_location_id'], 'quantity' => $line['quantity']])->all();
+
+        return $this->processing->confirm($actor, ['kind' => 'dispatch', 'document_date' => $d['document_date'], 'idempotency_key' => $this->key($key, 'dispatch'), 'processing_job_document_id' => $job->id, 'vendor_party_role_id' => $capability->vendor_party_role_id, 'lines' => $dispatchLines]);
     }
 
     private function receive(int $actor, array $d): array
     {
         $line = ProcessingDispatchLine::with('dispatch.job', 'step.service', 'step.billingUnit', 'step.inputItem', 'contractor')->lockForUpdate()->findOrFail($d['processing_dispatch_line_id']);
-        $specs = $this->specifications($line);
-        foreach ($specs as $attribute => $value) {
-            if (! empty($d[$attribute]) && $d[$attribute] !== $value) {
-                Guard::fail('Returned '.$attribute.' must match the agreed Fabric Out identity.');
-            }
-        }
-        $d = array_replace($specs, $d);
+        $d = $this->withReceiptSpecifications($line, $d);
         if (($d['return_unit_code'] ?? null) === 'MIXED') {
             $receipt = app(MixedFabricReturn::class)->confirm($actor, $line, $d, $this->key($d['request_key'], 'receipt'));
 
             return [$receipt, null];
         }
         $transfer = $d['destination'] === 'vendor';
-        $completeSuits = ($d['return_unit_code'] ?? null) === 'SUIT';
-        if ($completeSuits) {
-            if ($transfer || $d['disposition'] !== 'accepted' || $line->step->inputItem->baseUnit->code !== 'M' || $line->step->outputItem->baseUnit->code !== 'M') {
-                Guard::fail('SUIT requires an accepted meter-based return to our warehouse.');
-            }
-            validator($d, [
-                'output_quantity' => 'required|integer|min:1|max:999999999',
-                'output_source_equivalent_quantity' => 'required|decimal:0,6|gt:0',
-            ])->validate();
-        }
         if ($transfer && (int) $d['next_vendor_party_role_id'] === $line->dispatch->vendor_party_role_id) {
             Guard::fail('Select a different vendor for the next service.');
         }
-        if (! $completeSuits && str_contains(strtolower($line->step->service->code), 'embroidery') && $d['disposition'] === 'accepted' && (empty($d['component_count']) || empty($d['component_type']))) {
-            Guard::fail('Record the actual returned component type and count for this laat.');
-        }
-        if (($d['return_unit_code'] ?? '') === 'PCS' && $line->step->inputItem->baseUnit->code === 'M') {
-            validator($d, ['remarks' => 'required|string|min:10|max:1000'])->validate();
-        }
-        $summary = 'Laat '.$d['laat_reference'].'; '.($d['component_count'] ?? 'Uncounted').' '.($d['component_type'] ?? 'fabric').'. ';
-        $receiptInput = ['kind' => 'receipt', 'document_date' => $d['document_date'], 'idempotency_key' => $this->key($d['request_key'], 'receipt'), 'processing_job_document_id' => $line->dispatch->processing_job_document_id, 'vendor_party_role_id' => $line->dispatch->vendor_party_role_id, 'contractor_reference' => $d['laat_reference'], 'remarks' => mb_substr($summary.($d['remarks'] ?? ''), 0, 1000), 'lines' => [[
-            'return_unit_code' => $d['return_unit_code'] ?? null,
-            'output_source_equivalent_quantity' => $d['output_source_equivalent_quantity'] ?? null,
-            'actual_unit_rate_pkr' => $d['actual_unit_rate_pkr'] ?? null,
-            'actual_billing_unit_id' => $d['actual_billing_unit_id'] ?? null,
-            'processing_dispatch_line_id' => $line->id, 'disposition' => $d['disposition'], 'source_quantity' => $d['source_quantity'], 'output_quantity' => $d['output_quantity'],
-            'normal_loss_quantity' => $d['normal_loss_quantity'] ?? '0', 'abnormal_loss_quantity' => $d['abnormal_loss_quantity'] ?? '0', 'accepted_service_quantity' => $d['accepted_service_quantity'] ?? null,
-            'receiving_location_id' => $transfer ? $line->contractor->warehouse_location_id : ($d['receiving_location_id'] ?? 0),
-            'quality_status' => $d['quality_status'] ?? 'pending', 'lot_number' => 'FI-'.str_replace('-', '', $d['request_key']), 'roll_number' => $d['roll_number'] ?? null,
-        ]]];
-        if (array_key_exists('loss_quantity', $d)) {
-            $receiptInput['lines'][0]['loss_quantity'] = $d['loss_quantity'];
-            unset($receiptInput['lines'][0]['normal_loss_quantity'], $receiptInput['lines'][0]['abnormal_loss_quantity']);
-        }
-        if ($completeSuits) {
-            // Count complete returns as component sets until a finished article is chosen in Production.
-            $receiptInput['lines'][0]['return_unit_code'] = 'SET';
-            $receiptInput['lines'][0]['complete_suit_bundle'] = true;
-            $receiptInput['lines'][0]['loss_quantity'] = $d['loss_quantity'] ?? '0';
-            $billingUnit = isset($d['actual_unit_rate_pkr']) ? Unit::findOrFail($d['actual_billing_unit_id']) : $line->step->billingUnit;
-            if ($billingUnit->code === 'SUIT') {
-                if (isset($d['accepted_service_quantity']) && bccomp(D::input($d['accepted_service_quantity']), $d['output_quantity'], 6) !== 0) {
-                    Guard::fail('Billing per suit must match the complete suits received.');
-                }
-                $receiptInput['lines'][0]['accepted_service_quantity'] = $d['output_quantity'];
-            }
-            $receiptInput['remarks'] = mb_substr($summary.$d['output_quantity'].' complete suit sets (front, back, dupatta and bazu); '.$d['output_source_equivalent_quantity'].' M retained. '.($d['remarks'] ?? ''), 0, 1000);
-        }
+        [$receiptLine, $summary] = $this->prepareReceiptLine($line, $d, 'FI-'.str_replace('-', '', $d['request_key']));
+        $receiptInput = $this->receiptInput($line->dispatch, $d, [$receiptLine], $summary);
         if (! $transfer) {
             return [$this->processing->confirm($actor, $receiptInput), null];
         }
@@ -277,5 +260,128 @@ class FabricFlowService
                 'manufacturing_batch_document_id' => $line->dispatch->job->manufacturing_batch_document_id,
             ], $this->key($d['request_key'], 'onward'));
         });
+    }
+
+    private function receiveChallan(int $actor, array $data): Document
+    {
+        $dispatch = ProcessingDispatch::with('document')->findOrFail($data['processing_dispatch_document_id']);
+        if ($dispatch->document->status !== 'posted') {
+            Guard::fail('Select a posted Fabric Out challan.');
+        }
+
+        $sources = $dispatch->lines()->with('step.service', 'step.billingUnit', 'step.inputItem.baseUnit', 'step.outputItem.baseUnit')
+            ->whereKey(array_column($data['receipt_lines'], 'processing_dispatch_line_id'))->lockForUpdate()->get()->keyBy('id');
+        $lines = [];
+        $summaries = [];
+        foreach ($data['receipt_lines'] as $fields) {
+            $source = $sources->get($fields['processing_dispatch_line_id']);
+            if (! $source) {
+                Guard::fail('Every return line must belong to the selected Fabric Out challan.');
+            }
+            if (bccomp($fields['source_quantity'], $this->processing->outstanding($source), 6) > 0) {
+                Guard::fail('Challan line '.$source->line_no.' exceeds its outstanding quantity.');
+            }
+
+            $fields += ['destination' => 'warehouse', 'laat_reference' => $data['laat_reference'], 'receiving_location_id' => $data['receiving_location_id']];
+            $fields = $this->withReceiptSpecifications($source, $fields);
+            if ($fields['disposition'] === 'accepted' && ($fields['return_unit_code'] ?? $source->step->outputItem->baseUnit->code) === 'PCS') {
+                $fields['component_count'] ??= $fields['output_quantity'];
+            }
+            $evidence = $fields['remarks'] ?? '';
+            if ($fields['disposition'] === 'accepted' && isset($fields['component_count'], $fields['actual_unit_rate_pkr']) && ! isset($fields['accepted_service_quantity'])) {
+                $billingUnit = Unit::findOrFail($fields['actual_billing_unit_id']);
+                if ($billingUnit->code === 'PCS' && ($fields['return_unit_code'] ?? $source->step->outputItem->baseUnit->code) !== 'PCS') {
+                    $fields['accepted_service_quantity'] = $fields['component_count'];
+                    $evidence .= ' Inspected component count: '.$fields['component_count'].'.';
+                }
+            }
+            $lot = 'FI-'.str_replace('-', '', $data['request_key']).'-'.$source->line_no;
+            [$line, $summary] = $this->prepareReceiptLine($source, $fields, $lot);
+            $line['measurement_evidence'] = $evidence;
+            $lines[] = $line;
+            $summaries[] = 'Line '.$source->line_no.': '.$summary;
+        }
+
+        $remarks = trim(($data['remarks'] ?? '').' '.implode(' ', $summaries));
+
+        return $this->processing->confirm($actor, $this->receiptInput($dispatch, $data, $lines, $remarks));
+    }
+
+    private function receiptInput(ProcessingDispatch $dispatch, array $data, array $lines, string $remarks): array
+    {
+        return [
+            'kind' => 'receipt', 'document_date' => $data['document_date'],
+            'idempotency_key' => $this->key($data['request_key'], 'receipt'),
+            'processing_job_document_id' => $dispatch->processing_job_document_id,
+            'vendor_party_role_id' => $dispatch->vendor_party_role_id,
+            'contractor_reference' => $data['laat_reference'],
+            'remarks' => mb_substr($remarks, 0, 1000), 'lines' => $lines,
+        ];
+    }
+
+    private function withReceiptSpecifications(ProcessingDispatchLine $line, array $d): array
+    {
+        $specs = $this->specifications($line);
+        foreach ($specs as $attribute => $value) {
+            if (! empty($d[$attribute]) && $d[$attribute] !== $value) {
+                Guard::fail('Returned '.$attribute.' must match the agreed Fabric Out identity.');
+            }
+        }
+
+        return array_replace($specs, $d);
+    }
+
+    private function prepareReceiptLine(ProcessingDispatchLine $line, array $d, string $lot): array
+    {
+        $transfer = $d['destination'] === 'vendor';
+        $completeSuits = ($d['return_unit_code'] ?? null) === 'SUIT';
+        if ($completeSuits) {
+            if ($transfer || $d['disposition'] !== 'accepted' || $line->step->inputItem->baseUnit->code !== 'M' || $line->step->outputItem->baseUnit->code !== 'M') {
+                Guard::fail('SUIT requires an accepted meter-based return to our warehouse.');
+            }
+            validator($d, [
+                'output_quantity' => 'required|integer|min:1|max:999999999',
+                'output_source_equivalent_quantity' => 'required|decimal:0,6|gt:0',
+            ])->validate();
+        }
+        if (! $completeSuits && str_contains(strtolower($line->step->service->code), 'embroidery') && $d['disposition'] === 'accepted' && (empty($d['component_count']) || empty($d['component_type']))) {
+            Guard::fail('Record the actual returned component type and count for this laat.');
+        }
+        if (($d['return_unit_code'] ?? '') === 'PCS' && $line->step->inputItem->baseUnit->code === 'M') {
+            validator($d, ['remarks' => 'required|string|min:10|max:1000'])->validate();
+        }
+        $summary = 'Laat '.$d['laat_reference'].'; '.($d['component_count'] ?? 'Uncounted').' '.($d['component_type'] ?? 'fabric').'. ';
+        $summary .= $completeSuits ? $d['output_quantity'].' complete suit sets (front, back, dupatta and bazu); '.$d['output_source_equivalent_quantity'].' M retained. ' : '';
+        $summary .= $d['remarks'] ?? '';
+        $receiptLine = [
+            'return_unit_code' => $d['return_unit_code'] ?? null,
+            'output_source_equivalent_quantity' => $d['output_source_equivalent_quantity'] ?? null,
+            'actual_unit_rate_pkr' => $d['actual_unit_rate_pkr'] ?? null,
+            'actual_billing_unit_id' => $d['actual_billing_unit_id'] ?? null,
+            'processing_dispatch_line_id' => $line->id, 'disposition' => $d['disposition'], 'source_quantity' => $d['source_quantity'], 'output_quantity' => $d['output_quantity'],
+            'normal_loss_quantity' => $d['normal_loss_quantity'] ?? '0', 'abnormal_loss_quantity' => $d['abnormal_loss_quantity'] ?? '0', 'accepted_service_quantity' => $d['accepted_service_quantity'] ?? null,
+            'gain_quantity' => $d['gain_quantity'] ?? '0',
+            'receiving_location_id' => $transfer ? $line->contractor->warehouse_location_id : ($d['receiving_location_id'] ?? 0),
+            'quality_status' => $d['quality_status'] ?? 'pending', 'lot_number' => $lot, 'roll_number' => $d['roll_number'] ?? null,
+        ];
+        if (array_key_exists('loss_quantity', $d)) {
+            $receiptLine['loss_quantity'] = $d['loss_quantity'];
+            unset($receiptLine['normal_loss_quantity'], $receiptLine['abnormal_loss_quantity']);
+        }
+        if ($completeSuits) {
+            // Count complete returns as component sets until a finished article is chosen in Production.
+            $receiptLine['return_unit_code'] = 'SET';
+            $receiptLine['complete_suit_bundle'] = true;
+            $receiptLine['loss_quantity'] = $d['loss_quantity'] ?? '0';
+            $billingUnit = isset($d['actual_unit_rate_pkr']) ? Unit::findOrFail($d['actual_billing_unit_id']) : $line->step->billingUnit;
+            if ($billingUnit->code === 'SUIT') {
+                if (isset($d['accepted_service_quantity']) && bccomp(D::input($d['accepted_service_quantity']), $d['output_quantity'], 6) !== 0) {
+                    Guard::fail('Billing per suit must match the complete suits received.');
+                }
+                $receiptLine['accepted_service_quantity'] = $d['output_quantity'];
+            }
+        }
+
+        return [$receiptLine, $summary];
     }
 }

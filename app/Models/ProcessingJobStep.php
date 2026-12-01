@@ -4,9 +4,17 @@ namespace App\Models;
 
 class ProcessingJobStep extends InventoryDocumentPart
 {
+    protected static function booted(): void
+    {
+        parent::booted();
+        static::creating(function ($step) {
+            $step->independent_input = ProcessingRouteStep::findOrFail($step->processing_route_step_id)->independent_input;
+        });
+    }
+
     protected function casts(): array
     {
-        return ['rate_pending' => 'boolean', 'planned_input_quantity' => 'decimal:6', 'planned_output_quantity' => 'decimal:6', 'agreed_unit_rate_pkr' => 'decimal:8', 'rate_effective_date' => 'date', 'permitted_normal_loss_fraction' => 'decimal:10'];
+        return ['independent_input' => 'boolean', 'rate_pending' => 'boolean', 'planned_input_quantity' => 'decimal:6', 'planned_output_quantity' => 'decimal:6', 'agreed_unit_rate_pkr' => 'decimal:8', 'rate_effective_date' => 'date', 'permitted_normal_loss_fraction' => 'decimal:10'];
     }
 
     public function job()

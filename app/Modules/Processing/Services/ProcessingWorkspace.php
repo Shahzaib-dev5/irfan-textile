@@ -114,7 +114,8 @@ class ProcessingWorkspace
             ->whereHas('location', fn ($q) => $q->where('location_type', 'internal')->where('is_active', true)->whereHas('warehouse', fn ($q) => $q->where('is_active', true)))->get();
         $eligible = collect();
         $used = collect();
-        if ($step->line_no > 1) {
+        $requiresPreviousOutput = $step->line_no > 1 && ! $step->independent_input;
+        if ($requiresPreviousOutput) {
             $previous = ProcessingJobStep::where('document_id', $step->document_id)->where('line_no', $step->line_no - 1)->firstOrFail();
             $eligible = ProcessingReceiptLine::where(fn ($q) => $q->where(fn ($q) => $q->where('processing_job_step_id', $previous->id)->where('disposition', 'accepted'))->orWhere(fn ($q) => $q->where('processing_job_step_id', $step->id)->where('disposition', 'rejected')))->whereHas('receipt.document', fn ($q) => $q->where('status', 'posted'))->selectRaw('output_stock_position_id,SUM(output_quantity) AS qty')->groupBy('output_stock_position_id')->pluck('qty', 'output_stock_position_id');
             $used = ProcessingDispatchLine::where('processing_job_step_id', $step->id)->whereHas('dispatch.document', fn ($q) => $q->where('status', 'posted'))->selectRaw('source_stock_position_id,SUM(quantity) AS qty')->groupBy('source_stock_position_id')->pluck('qty', 'source_stock_position_id');
@@ -124,7 +125,7 @@ class ProcessingWorkspace
             $onHand = bcadd($p->ledger_quantity, '0', 6);
             $available = bcsub($onHand, $p->ledger_reserved, 6);
             $limit = bccomp($available, $budget, 6) < 0 ? $available : $budget;
-            if ($step->line_no > 1) {
+            if ($requiresPreviousOutput) {
                 $stageLimit = bcsub((string) $eligible->get($p->id, '0'), (string) $used->get($p->id, '0'), 6);
                 $limit = bccomp($limit, $stageLimit, 6) < 0 ? $limit : $stageLimit;
             }

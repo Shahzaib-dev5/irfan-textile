@@ -102,7 +102,8 @@ class TransactionDocument
             if ($kind === 'order') {
                 $rows[] = [$line->item->sku."\n".$line->description, $line->quantity, Unit::find($line->unit_id)?->code];
             } elseif ($kind === 'receipt') {
-                $rows[] = [$this->stockLabel($line->position), $line->orderLine->order->document->number, $line->accepted_quantity, $line->rejected_quantity, Unit::find($line->unit_id)?->code, $line->position->location->code];
+                $orderReference = $line->orderLine?->order?->document?->number ?? 'Without purchase order';
+                $rows[] = [$this->stockLabel($line->position), $orderReference, $line->accepted_quantity, $line->rejected_quantity, Unit::find($line->unit_id)?->code, $line->position->location->code];
             } elseif ($kind === 'return') {
                 $rows[] = [$this->stockLabel($line->position), $line->receiptLine->receipt->document->number, $line->base_quantity, $line->position->lot->item->baseUnit->code, $line->reason];
             } else {

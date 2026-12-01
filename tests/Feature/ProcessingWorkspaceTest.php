@@ -68,6 +68,10 @@ class ProcessingWorkspaceTest extends TestCase
 
     public function test_job_dispatch_receipt_bill_links_keep_the_original_context(): void
     {
+        if (getenv('PROCESSING_BROWSER_FIXTURES')) {
+            Item::factory()->create(['name' => 'Dyed route fabric', 'base_unit_id' => $this->item->base_unit_id, 'is_stocked' => true, 'is_active' => true]);
+            $this->browserFixture('routes', $this->get(route('processing.routes'))->assertOk());
+        }
         $this->browserFixture('overview', $this->get('/processing/jobs')->assertOk());
         $this->browserFixture('job', $this->get(route('processing.jobs.create', ['route' => $this->route->id]))->assertOk());
         $job = $this->job();

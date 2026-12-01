@@ -14,11 +14,11 @@ const browser = process.env.PROCESSING_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
 ].find(existsSync);
 assert.ok(browser, 'Set PROCESSING_BROWSER to a compatible Chromium executable.');
-for (const kind of ['overview','job','dispatch','receipt','bill']) assert.ok(existsSync(join(fixtures,kind+'.html')), 'Export PHPUnit browser fixtures first: '+kind);
+for (const kind of ['overview','routes','job','dispatch','receipt','bill']) assert.ok(existsSync(join(fixtures,kind+'.html')), 'Export PHPUnit browser fixtures first: '+kind);
 const pause = (ms) => new Promise((r) => setTimeout(r,ms));
 const server = createServer((req,res) => {
     const pathname = new URL(req.url,'http://127.0.0.1').pathname;
-    const fixture = /^\/(overview|job|dispatch|receipt|bill)\.html$/.exec(pathname);
+    const fixture = /^\/(overview|routes|job|dispatch|receipt|bill)\.html$/.exec(pathname);
     if (fixture) {
         const origin='http://127.0.0.1:'+server.address().port;
         const html=readFileSync(join(fixtures,fixture[1]+'.html'),'utf8').replace(/https?:\/\/[^/"\s<>]+/g,origin);
@@ -61,8 +61,24 @@ try {
     await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     const open=async(kind)=>{console.log('Checking '+kind);await send('Page.navigate',{url:origin+'/'+kind+'.html'});await waitFor("document.readyState==='complete' && window.Alpine && document.querySelector('#processing-sidebar-links')");if(['dispatch','receipt','bill'].includes(kind))await waitFor("document.getElementsByName('lines[0]["+({dispatch:'source_stock_position_id',receipt:'processing_dispatch_line_id',bill:'processing_receipt_line_id'})[kind]+"]')[0]?.options.length>1");};
     const input=async(name,value)=>{await evaluate(`(()=>{const el=document.getElementsByName(${JSON.stringify(name)})[0];if(!el)throw Error('Missing input');el.value=${JSON.stringify(value)};el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));})()`);await pause(50);};
-    await open('overview'); assert.ok(await evaluate("document.body.innerText.includes('Before sending fabric')"));
+    await open('overview'); assert.ok(await evaluate("document.body.innerText.includes('What happens here?')"));
     await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}).then(r=>writeFileSync(join(fixtures,'overview.png'),Buffer.from(r.data,'base64')));
+    await open('routes');
+    await waitFor("document.getElementsByName('steps[0][output_item_id]').length === 1");
+    const [firstItem, secondItem] = await evaluate("Array.from(document.getElementsByName('steps[0][output_item_id]')[0].options).slice(1).map(option => option.value)");
+    const addStage = "Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Add next stage').click()";
+    await input('steps[0][output_item_id]', firstItem);
+    await evaluate(addStage);
+    await waitFor(`document.getElementsByName('steps[1][input_item_id]')[0]?.value === ${JSON.stringify(firstItem)}`);
+    await input('steps[0][output_item_id]', secondItem);
+    await waitFor(`document.getElementsByName('steps[1][input_item_id]')[0]?.value === ${JSON.stringify(secondItem)}`);
+    await input('steps[1][output_item_id]', firstItem);
+    await evaluate(addStage);
+    await waitFor(`document.getElementsByName('steps[2][input_item_id]')[0]?.value === ${JSON.stringify(firstItem)}`);
+    await evaluate("document.getElementsByName('steps[1][output_item_id]')[0].closest('fieldset').querySelector('button').click()");
+    await waitFor("document.getElementsByName('steps[2][input_item_id]').length === 0");
+    assert.equal(await evaluate("new FormData(document.getElementsByName('steps[1][input_item_id]')[0].form).get('steps[1][input_item_id]')"), secondItem);
+    console.log('PASS routes: chained inputs follow output edits and stage removal');
     await open('job');assert.ok(await evaluate("!!document.getElementsByName('lines[0][vendor_service_id]')[0]"));
     for(const kind of ['dispatch','receipt','bill']){
         await open(kind);
@@ -90,7 +106,7 @@ try {
         await pause(100);
         const width=await evaluate('({content:document.documentElement.scrollWidth,viewport:window.innerWidth})');
         assert.ok(width.content<=width.viewport+1,kind+' overflows mobile width: '+JSON.stringify(width));
-        await evaluate("document.querySelector('[aria-label=\"Open navigation\"]').click()");
+        await evaluate("document.querySelector('[aria-label=\"Toggle navigation\"]').click()");
         await pause(100); assert.ok(await evaluate("Alpine.$data(document.body).sidebarOpen"));
         await evaluate("document.querySelector('[aria-controls=\"processing-sidebar-links\"]').click()");await pause(50);
         assert.equal(await evaluate("getComputedStyle(document.querySelector('#processing-sidebar-links')).display"),'none');

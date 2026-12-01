@@ -5,6 +5,9 @@
 @if(!empty($fabricFlow->details[$field]))<p><span class="text-slate-500">{{ $label }}:</span> {{ $fabricFlow->details[$field] }}</p>@endif
 @endforeach
 </div>
+@if(isset($fabricFlow->details['receipt_lines']))
+<p class="mt-3">{{ count($fabricFlow->details['receipt_lines']) }} Fabric Out lines received on this receipt.</p>
+@endif
 @if(($fabricFlow->details['return_unit_code'] ?? null) === 'MIXED')
 @php($componentLabels = \App\Modules\Processing\Services\FabricMeasurement::COMPONENTS)
 <div class="mt-4 space-y-2">

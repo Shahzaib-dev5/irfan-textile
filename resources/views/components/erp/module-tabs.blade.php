@@ -41,7 +41,11 @@ $subtabs = match ($activeModule) {
     ],
     'production' => [['Orders / batches', 'production.batches.index', [], 'production.batches.index', 'production.view'], ['Recipes', 'production.boms', [], 'production.boms', 'production.view'], ['Reports', 'production.reports.index', [], 'production.reports.index', 'production.view'], ['WIP progress', 'production.progress', [], 'production.progress', 'production.view']],
     'finished-goods' => [['Packing records', 'finished-goods.index', [], 'finished-goods.index', 'finished-goods.view'], ['Specifications', 'finished-goods.specifications', [], 'finished-goods.specifications', 'finished-goods.view'], ['Batches & costing', 'finished-goods.batches', [], 'finished-goods.batches', 'finished-goods.view'], ['Stock & quality', 'finished-goods.inventory', [], 'finished-goods.inventory', 'finished-goods.view']],
-    'sales' => array_merge(collect(['order' => 'Sale orders', 'dispatch' => 'Sale Dispatch', 'invoice' => 'Sale Invoices', 'return' => 'Sale Returns', 'credit' => 'Returns Credit notes'])->map(fn ($label, $kind) => [$label, 'sales.index', ['kind' => $kind], 'sales.index', 'sales.documents.view'])->values()->all(), [['Availability', 'sales.availability', [], 'sales.availability', 'sales.documents.view']]),
+    'sales' => array_merge(
+        [['Direct sale', 'sales.direct-sale.create', [], 'sales.direct-sale.create', 'sales.documents.manage']],
+        collect(['order' => 'Sale orders', 'dispatch' => 'Sale Dispatch', 'invoice' => 'Sale Invoices', 'return' => 'Sale Returns', 'credit' => 'Returns Credit notes'])->map(fn ($label, $kind) => [$label, 'sales.index', ['kind' => $kind], 'sales.index', 'sales.documents.view'])->values()->all(),
+        [['Availability', 'sales.availability', [], 'sales.availability', 'sales.documents.view']]
+    ),
     'finance' => [
         ['General ledger statement', 'finance.report', ['report' => 'ledger'], 'finance.report', 'accounting.finance.view'],
         ['Old unpaid balances', 'finance.create', ['kind' => 'opening'], 'finance.create', 'accounting.finance.opening'],
@@ -67,18 +71,95 @@ $voucherTabs = [
     ['Cash payable voucher', 'finance.create', ['kind' => 'payment']],
     ['Cash receipt voucher', 'finance.create', ['kind' => 'receipt']],
 ];
+$moduleMenus = [
+    'catalog' => array_merge(
+        collect(App\Modules\Catalog\Services\CatalogWorkspace::SCREENS)->map(fn ($screen, $key) => [$screen['title'], 'catalog.index', ['master' => $key], 'catalog.masters.view'])->values()->all(),
+        [['Collections / seasons', 'catalog.collections', [], 'catalog.masters.view']]
+    ),
+    'inventory' => [
+        ['Stock', 'inventory.index', [], 'inventory.view'], ['Location transfers', 'inventory.documents.index', [], 'inventory.view'],
+        ['Stock ledger', 'inventory.movements', [], 'inventory.view'], ['Physical suits', 'physical-stock.index', [], 'inventory.view'],
+        ['Add ready suits', 'physical-stock.create', [], 'inventory.manage'],
+    ],
+    'warehouses' => [['Warehouses', 'warehouses.index', [], 'warehouses.view'], ['Add warehouse', 'warehouses.create', [], 'warehouses.manage']],
+    'parties' => [['Party directory', 'parties.index', [], null], ['Party ledger', 'parties.ledger', [], 'accounting.finance.view']],
+    'purchasing' => collect(App\Modules\Purchasing\Services\PurchasingWorkspace::PAGES)->except('bill')->map(fn ($page) => [$page['title'], 'purchasing.'.$page['path'].'.index', [], 'purchasing.documents.view'])->values()->all(),
+    'processing' => [
+        ['Fabric Out', 'processing.fabric.out', [], 'processing.documents.manage'], ['Fabric In', 'processing.fabric.in', [], 'processing.documents.manage'],
+        ['Dispatch history', 'processing.dispatches.index', [], 'processing.documents.view'], ['Receipt history', 'processing.receipts.index', [], 'processing.documents.view'],
+        ['Stock with vendors', 'processing.custody', [], 'processing.documents.view'], ['Service types', 'processing.services.index', [], 'processing.documents.view'],
+    ],
+    'sales' => array_merge(
+        [['Direct sale', 'sales.direct-sale.create', [], 'sales.documents.manage']],
+        collect(['order' => 'Sale orders', 'dispatch' => 'Sale dispatch', 'invoice' => 'Sale invoices', 'return' => 'Sale returns', 'credit' => 'Return credit notes'])->map(fn ($label, $kind) => [$label, 'sales.index', ['kind' => $kind], 'sales.documents.view'])->values()->all(),
+        [['Availability', 'sales.availability', [], 'sales.documents.view']]
+    ),
+    'finance' => [
+        ['General ledger statement', 'finance.report', ['report' => 'ledger'], 'accounting.finance.view'], ['General ledger journal', 'finance.index', [], 'accounting.finance.view'],
+        ['Unpaid bills', 'finance.report', ['report' => 'open'], 'accounting.finance.view'],
+        ['Accounts & cash/bank', 'finance.accounts', [], 'accounting.finance.view'], ['Cash payable voucher', 'finance.create', ['kind' => 'payment'], 'accounting.finance.post'],
+        ['Cash receipt voucher', 'finance.create', ['kind' => 'receipt'], 'accounting.finance.post'], ['Company expense voucher', 'finance.expenses.create', [], 'accounting.finance.post'],
+    ],
+];
+$leaf = fn ($label, $route, $parameters = [], $permission = null) => compact('label', 'route', 'parameters', 'permission');
+$group = fn ($label, $children) => compact('label', 'children');
+$catalogPrimary = collect(App\Modules\Catalog\Services\CatalogWorkspace::SCREENS)
+    ->reject(fn ($screen, $key) => in_array($key, ['categories', 'units', 'designs', 'colors'], true))
+    ->map(fn ($screen, $key) => $leaf($screen['title'], 'catalog.index', ['master' => $key], 'catalog.masters.view'))->values()->all();
+$nestedModuleMenus = [
+    'catalog' => array_merge($catalogPrimary, [
+        $leaf('Collections / seasons', 'catalog.collections', [], 'catalog.masters.view'),
+        $group('Textile settings', [
+            $leaf('Item categories', 'catalog.index', ['master' => 'categories'], 'catalog.masters.view'), $leaf('Units of measure', 'catalog.index', ['master' => 'units'], 'catalog.masters.view'),
+            $leaf('Designs', 'catalog.index', ['master' => 'designs'], 'catalog.masters.view'), $leaf('Colors', 'catalog.index', ['master' => 'colors'], 'catalog.masters.view'),
+            $leaf('Service types', 'processing.services.index', [], 'processing.documents.view'),
+        ]),
+    ]),
+    'inventory' => [$leaf('Stock', 'inventory.index', [], 'inventory.view'), $leaf('Location transfers', 'inventory.documents.index', [], 'inventory.view'), $leaf('Stock ledger', 'inventory.movements', [], 'inventory.view'), $leaf('Physical suits', 'physical-stock.index', [], 'inventory.view'), $leaf('Add ready suits', 'physical-stock.create', [], 'inventory.manage')],
+    'warehouses' => [$leaf('Warehouses', 'warehouses.index', [], 'warehouses.view'), $leaf('Add warehouse', 'warehouses.create', [], 'warehouses.manage')],
+    'parties' => [$leaf('Party directory', 'parties.index'), $leaf('Party ledger', 'parties.ledger', [], 'accounting.finance.view')],
+    'purchasing' => array_merge(
+        collect(App\Modules\Purchasing\Services\PurchasingWorkspace::PAGES)->except('bill')->map(fn ($page) => $leaf($page['title'], 'purchasing.'.$page['path'].'.index', [], 'purchasing.documents.view'))->values()->all(),
+        [$group('Payables & history', [$leaf('Payables', 'purchasing.payables', [], 'purchasing.documents.view'), $leaf('Prices & history', 'purchasing.history', [], 'purchasing.documents.view')])]
+    ),
+    'processing' => [
+        $group('Fabric Out/In', [$leaf('Fabric Out', 'processing.fabric.out', [], 'processing.documents.manage'), $leaf('Fabric In', 'processing.fabric.in', [], 'processing.documents.manage')]),
+        $group('Fabric history', [$leaf('Dispatch history', 'processing.dispatches.index', [], 'processing.documents.view'), $leaf('Receipt history', 'processing.receipts.index', [], 'processing.documents.view')]),
+        $leaf('Stock with vendors', 'processing.custody', [], 'processing.documents.view'),
+        $group('Reports & payables', [$leaf('Reports', 'processing.reports', [], 'processing.documents.view'), $leaf('Payables', 'processing.payables', [], 'processing.documents.view')]),
+    ],
+    'sales' => array_merge([$leaf('Direct sale', 'sales.direct-sale.create', [], 'sales.documents.manage')], collect(['order' => 'Sale orders', 'dispatch' => 'Sale dispatch', 'invoice' => 'Sale invoices', 'return' => 'Sale returns', 'credit' => 'Return credit notes'])->map(fn ($label, $kind) => $leaf($label, 'sales.index', ['kind' => $kind], 'sales.documents.view'))->values()->all(), [$leaf('Availability', 'sales.availability', [], 'sales.documents.view')]),
+    'finance' => [
+        $group('Voucher', [$leaf('Company expense voucher', 'finance.expenses.create', [], 'accounting.finance.post'), $leaf('Cash payable voucher', 'finance.create', ['kind' => 'payment'], 'accounting.finance.post'), $leaf('Cash receipt voucher', 'finance.create', ['kind' => 'receipt'], 'accounting.finance.post')]),
+        $group('Textile bill', [$leaf('Supplier bill', 'purchasing.bills.index', [], 'purchasing.documents.view'), $leaf('Vendor bill', 'processing.bills.index', [], 'processing.documents.view'), $leaf('Direct Vendor Bill', 'finance.direct-vendor-bills.index', [], 'accounting.finance.view')]),
+        $leaf('General ledger statement', 'finance.report', ['report' => 'ledger'], 'accounting.finance.view'), $leaf('General ledger journal', 'finance.index', [], 'accounting.finance.view'),
+        $leaf('Unpaid bills', 'finance.report', ['report' => 'open'], 'accounting.finance.view'), $leaf('Accounts & cash/bank', 'finance.accounts', [], 'accounting.finance.view'),
+    ],
+];
 @endphp
 <nav aria-label="Modules" class="border-b border-line bg-white px-4 sm:px-7">
-    <div class="flex gap-1 overflow-x-auto py-2">
+    <div class="flex flex-wrap gap-1 py-2">
         @foreach($modules as $key => [$label, $route, $parameters, $permission])
             @continue(in_array($key, ['production', 'finished-goods'], true))
             @if(($permission && $user->hasPermissionTo($permission)) || ($key === 'parties' && $canSeeParties))
-                <a target="_blank" rel="noopener" href="{{ route($route, $parameters) }}" @if($activeModule === $key) aria-current="page" @endif class="whitespace-nowrap rounded-lg px-3 py-2 text-sm {{ $activeModule === $key ? 'bg-emerald-50 font-semibold text-brand' : 'text-slate-600 hover:bg-slate-50' }}">{{ $label }}</a>
+                <div class="relative" x-data="{open:false}" @click.outside="open=false" @keydown.escape="open=false">
+                    <button type="button" @click="open=!open" :aria-expanded="open" aria-controls="module-menu-{{ $key }}" @if($activeModule === $key) aria-current="page" @endif class="whitespace-nowrap rounded-lg px-3 py-2 text-sm {{ $activeModule === $key ? 'bg-emerald-50 font-semibold text-brand' : 'text-slate-600 hover:bg-slate-50' }}">{{ $label }} <span aria-hidden="true" x-text="open?'▴':'▾'">▾</span></button>
+                    <div id="module-menu-{{ $key }}" x-cloak x-show="open" class="absolute {{ in_array($key, ['sales','finance'], true) ? 'right-0' : 'left-0' }} z-50 mt-1 flex w-max max-w-[calc(100vw-2rem)] flex-wrap items-start gap-1 rounded-lg border border-line bg-white p-1 shadow-xl">
+                        @foreach($nestedModuleMenus[$key] ?? [$leaf($label, $route, $parameters, $permission)] as $item)
+                            @if(isset($item['children']))
+                                @php($visibleChildren = collect($item['children'])->filter(fn ($child) => !$child['permission'] || $user->hasPermissionTo($child['permission'])))
+                                @if($visibleChildren->isNotEmpty())<div class="relative" x-data="{childOpen:false}" @click.outside="childOpen=false"><button type="button" @click="childOpen=!childOpen" :aria-expanded="childOpen" class="whitespace-nowrap rounded-md px-3 py-2 text-xs text-slate-700 hover:bg-slate-50">{{ $item['label'] }} <span aria-hidden="true">▾</span></button><div x-cloak x-show="childOpen" class="absolute {{ in_array($key, ['sales','finance'], true) ? 'right-0' : 'left-0' }} z-50 mt-1 min-w-44 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-white p-1 shadow-xl">@foreach($visibleChildren as $child)<a target="_blank" rel="noopener" href="{{ route($child['route'], $child['parameters']) }}" class="block whitespace-nowrap rounded-md px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand">{{ $child['label'] }}</a>@endforeach</div></div>@endif
+                            @elseif(!$item['permission'] || $user->hasPermissionTo($item['permission']))
+                                <a target="_blank" rel="noopener" href="{{ route($item['route'], $item['parameters']) }}" class="whitespace-nowrap rounded-md px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand">{{ $item['label'] }}</a>
+                            @endif
+                        @endforeach
+                    </div>
+                </div>
             @endif
         @endforeach
     </div>
 </nav>
-@if($subtabs)
+@if(false && $subtabs)
 <nav aria-label="{{ $modules[$activeModule][0] }} sections" class="border-b border-line bg-slate-50 px-4 sm:px-7">
     <div class="flex flex-wrap gap-1 py-1.5">
         @if($activeModule === 'finance' && $user->hasPermissionTo('accounting.finance.post'))

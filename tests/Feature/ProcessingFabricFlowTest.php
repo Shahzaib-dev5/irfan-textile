@@ -103,6 +103,156 @@ class ProcessingFabricFlowTest extends TestCase
         $s->execute($this->admin->id, array_replace($d, ['quantity' => '99']));
     }
 
+    public function test_one_fabric_out_challan_can_dispatch_independent_fabrics(): void
+    {
+        $secondItem = Item::factory()->create([
+            'category_id' => $this->item->category_id,
+            'base_unit_id' => $this->item->base_unit_id,
+            'sku' => 'CHIFFON-DUPATTA',
+            'item_type' => 'grey_fabric',
+            'is_stocked' => true,
+            'track_rolls' => false,
+            'is_active' => true,
+        ]);
+        $secondPosition = $this->position($this->opening('30', '20', true, 'CHIFFON-LOT', ['item_id' => $secondItem->id]));
+        $data = array_replace($this->outData(), ['additional_lines' => [[
+            'source_stock_position_id' => $secondPosition,
+            'quantity' => '30',
+            'fabric_type' => 'Chiffon',
+            'color' => 'Blue',
+            'component_type' => 'Dupatta',
+            'design_reference' => 'D-01',
+        ]]]);
+
+        $response = $this->post(route('processing.fabric.store'), $data);
+        $response->assertSessionHasNoErrors();
+        $flow = ProcessingFabricFlow::where('request_key', $data['request_key'])->firstOrFail();
+        $response->assertRedirect(route('processing.show', $flow->document_id));
+        $dispatch = ProcessingDispatch::findOrFail($flow->document_id);
+
+        $this->assertCount(2, $dispatch->lines);
+        $this->assertSame('100.000000', $dispatch->lines[0]->quantity);
+        $this->assertSame('30.000000', $dispatch->lines[1]->quantity);
+        $this->assertTrue($dispatch->lines[1]->step->independent_input);
+        $this->assertSame('0.000000', app(StockLedger::class)->onHand($secondPosition));
+
+        $receipt = app(FabricFlowService::class)->execute($this->admin->id, $this->inData($flow));
+        $this->get(route('processing.show', $receipt->document_id))->assertOk()->assertDontSee('Dispatch next stage:');
+        $this->assertSame('30.000000', $this->processing->outstanding($dispatch->lines[1]));
+
+        $secondReturn = array_replace($this->inData($flow), [
+            'processing_dispatch_line_id' => $dispatch->lines[1]->id,
+            'disposition' => 'rejected',
+            'source_quantity' => '10',
+            'output_quantity' => '10',
+        ]);
+        app(FabricFlowService::class)->execute($this->admin->id, $secondReturn);
+        $this->get(route('processing.dispatches.create', [
+            'job' => $dispatch->processing_job_document_id,
+            'step' => $dispatch->lines[1]->processing_job_step_id,
+        ]))->assertOk()->assertViewHas('stock', fn (array $stock) => count($stock) === 1 && $stock[0]['available'] === '10.000000');
+    }
+
+    public function test_fabric_in_records_measured_gain_without_rewriting_dispatch(): void
+    {
+        $service = app(FabricFlowService::class);
+        $out = $service->execute($this->admin->id, $this->outData());
+        $input = array_replace($this->inData($out), [
+            'source_quantity' => '100',
+            'output_quantity' => '105',
+            'gain_quantity' => '5',
+            'remarks' => 'Measured five additional meters after dyeing.',
+        ]);
+
+        $received = $service->execute($this->admin->id, $input);
+        $line = ProcessingReceipt::findOrFail($received->document_id)->lines->sole();
+
+        $this->assertSame('5.000000', $line->gain_quantity);
+        $this->assertSame('105.000000', app(StockLedger::class)->onHand($line->output_stock_position_id));
+        $this->assertSame('100.000000', $line->dispatchLine->quantity);
+        $this->assertSame('0.000000', $this->processing->outstanding($line->dispatchLine));
+    }
+
+    public function test_fabric_in_receives_shirt_and_dupatta_from_one_challan_atomically(): void
+    {
+        $service = app(FabricFlowService::class);
+        $embroidery = VendorService::create([
+            'vendor_party_role_id' => $this->vendor->id,
+            'processing_service_id' => ProcessingService::where('code', 'embroidery')->value('id'),
+            'is_active' => true,
+        ]);
+        $chiffon = Item::factory()->create([
+            'name' => 'Chiffon', 'base_unit_id' => $this->item->base_unit_id, 'category_id' => $this->item->category_id,
+            'item_type' => 'grey_fabric', 'is_stocked' => true, 'is_active' => true, 'track_rolls' => false,
+        ]);
+        $shirtData = $this->outData();
+        $chiffonPosition = $this->position($this->opening('30', '20', true, 'RETURN-CHIFFON', ['item_id' => $chiffon->id]));
+        $out = $service->execute($this->admin->id, array_replace($shirtData, [
+            'vendor_service_id' => $embroidery->id,
+            'component_type' => 'Shirt',
+            'additional_lines' => [[
+                'source_stock_position_id' => $chiffonPosition, 'quantity' => '30', 'fabric_type' => 'Chiffon',
+                'component_type' => 'Dupatta', 'design_reference' => 'D-01',
+            ]],
+        ]));
+        $dispatch = ProcessingDispatch::findOrFail($out->document_id);
+        [$shirt, $dupatta] = $dispatch->lines->all();
+        $form = route('processing.fabric.in', ['dispatch' => $dispatch->document_id]);
+        $response = $this->get($form)->assertOk()->assertSee('Load challan')->assertSee('Line 1')->assertSee('Line 2')->assertSee('Chiffon')->assertSee('Confirm Fabric In');
+        $this->browserFixture('grouped-in', $response);
+
+        $pcs = Unit::where('code', 'PCS')->value('id');
+        $receipt = [
+            'kind' => 'in', 'intent' => 'confirm', 'document_date' => $this->date, 'request_key' => (string) Str::uuid(),
+            'processing_dispatch_document_id' => $dispatch->document_id, 'receiving_location_id' => $this->source->id, 'laat_reference' => 'JOINT-LAAT',
+            'receipt_lines' => [
+                $shirt->id => [
+                    'processing_dispatch_line_id' => $shirt->id, 'disposition' => 'accepted', 'quality_status' => 'released',
+                    'source_quantity' => '60', 'output_quantity' => '62', 'gain_quantity' => '2', 'return_unit_code' => 'M',
+                    'actual_unit_rate_pkr' => '10', 'actual_billing_unit_id' => $pcs, 'component_count' => '12',
+                ],
+                $dupatta->id => [
+                    'processing_dispatch_line_id' => $dupatta->id, 'disposition' => 'accepted', 'quality_status' => 'released',
+                    'source_quantity' => '30', 'output_quantity' => '15', 'return_unit_code' => 'PCS', 'loss_quantity' => '1',
+                    'output_source_equivalent_quantity' => '29', 'remarks' => 'Measured 29 meters in 15 returned dupattas.',
+                    'actual_unit_rate_pkr' => '20', 'actual_billing_unit_id' => $pcs,
+                ],
+            ],
+        ];
+        $wrong = $receipt;
+        $wrong['receipt_lines'][$dupatta->id]['loss_quantity'] = '2';
+        $before = [Document::count(), StockMovement::count(), ProcessingFabricFlow::count()];
+        $this->from($form)->post(route('processing.fabric.store'), $wrong)->assertRedirect($form)->assertSessionHasErrors();
+        $this->get($form)->assertOk()->assertSee('value="62"', false);
+        $this->assertSame($before, [Document::count(), StockMovement::count(), ProcessingFabricFlow::count()]);
+        $this->assertSame('100.000000', $this->processing->outstanding($shirt));
+
+        $this->post(route('processing.fabric.store'), array_replace($receipt, ['intent' => 'save']))->assertSessionHasNoErrors();
+        $saved = ProcessingFabricFlow::where('request_key', $receipt['request_key'])->firstOrFail();
+        $this->assertSame('draft', $saved->status);
+        $this->get(route('processing.fabric.draft', $saved))->assertOk()->assertSee('JOINT-LAAT');
+        $this->assertSame('30.000000', $this->processing->outstanding($dupatta));
+
+        $posted = $this->post(route('processing.fabric.store'), $receipt)->assertSessionHasNoErrors();
+        $saved->refresh();
+        $posted->assertRedirect(route('processing.show', $saved->document_id));
+        $header = ProcessingReceipt::findOrFail($saved->document_id);
+        $this->assertSame(1, ProcessingReceipt::count());
+        $this->assertSame([$shirt->id, $dupatta->id], $header->lines->pluck('processing_dispatch_line_id')->all());
+        $this->assertSame(['62.000000', '15.000000'], $header->lines->pluck('output_quantity')->all());
+        $this->assertSame(['M', 'PCS'], $header->lines->map(fn ($line) => $line->output->lot->item->baseUnit->code)->all());
+        $this->assertSame(['120.0000', '300.0000'], $header->lines->pluck('service_accrual_pkr')->all());
+        $this->assertSame('40.000000', $this->processing->outstanding($shirt));
+        $this->assertSame('0.000000', $this->processing->outstanding($dupatta));
+        $this->assertTrue($this->processing->custodyMatches($shirt));
+        $this->assertTrue($this->processing->custodyMatches($dupatta));
+
+        $this->get(route('processing.print', $saved->document_id))->assertOk()->assertSee('62.000000')->assertSee('15.000000');
+        $movements = StockMovement::count();
+        $this->post(route('processing.fabric.store'), $receipt)->assertRedirect(route('processing.show', $saved->document_id));
+        $this->assertSame($movements, StockMovement::count());
+    }
+
     public function test_dispatch_rate_needs_no_published_contract_and_is_preserved_for_receipt(): void
     {
         VendorServiceRate::where('vendor_service_id', $this->capability->id)->delete();
@@ -440,7 +590,7 @@ class ProcessingFabricFlowTest extends TestCase
         $header = $this->processing->header($receipt);
         $details = $header->toArray();
         foreach ($details['lines'] as &$line) {
-            unset($line['billing_unit_id'],$line['unit_rate_pkr']);
+            unset($line['billing_unit_id'],$line['unit_rate_pkr'],$line['gain_quantity']);
         }
         unset($line);
         $legacyHash = hash('sha256', json_encode(['document' => $receipt->only(['document_type_id', 'document_date', 'financial_year_id', 'accounting_period_id', 'external_reference']), 'details' => $details], JSON_THROW_ON_ERROR), true);
@@ -448,7 +598,7 @@ class ProcessingFabricFlowTest extends TestCase
         DB::table('documents')->where('id', $receipt->id)->update(['payload_hash' => $legacyHash]);
         $after = $this->processing->header($receipt)->toArray();
         foreach ($after['lines'] as &$row) {
-            unset($row['billing_unit_id'],$row['unit_rate_pkr']);
+            unset($row['billing_unit_id'],$row['unit_rate_pkr'],$row['gain_quantity']);
         }
         unset($row);
         $this->assertSame($details, $after);

@@ -29,7 +29,9 @@ class TransactionDocumentRenderer
         $pdf->setPaper('A4', 'portrait');
         $pdf->render();
         $canvas = $pdf->getCanvas();
-        $canvas->page_text(28, 815, $document->number ?? 'Draft #'.$document->id, $pdf->getFontMetrics()->getFont('DejaVu Sans'), 8, [0.4, 0.4, 0.4]);
+        if (! ($data['directSaleInvoice'] ?? false)) {
+            $canvas->page_text(28, 815, $document->number ?? 'Draft #'.$document->id, $pdf->getFontMetrics()->getFont('DejaVu Sans'), 8, [0.4, 0.4, 0.4]);
+        }
         $canvas->page_text(430, 815, 'Page {PAGE_NUM} of {PAGE_COUNT}', $pdf->getFontMetrics()->getFont('DejaVu Sans'), 8, [0.4, 0.4, 0.4]);
         $filename = Str::slug($data['title']).'-'.($document->number ? Str::slug($document->number) : 'draft-'.$document->id).'.pdf';
 

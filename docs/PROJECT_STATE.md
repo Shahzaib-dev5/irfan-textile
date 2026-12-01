@@ -1,5 +1,41 @@
 # Project state and phase completion reports
 
+## Direct-sale discounts and invoice presentation (2026-12-01)
+
+Direct Sale now accepts a percentage or PKR discount on every item and an
+optional percentage or PKR discount on the post-line-discount subtotal. The
+overall discount is allocated into immutable invoice-line discounts, so the net
+invoice, customer receivable, cash receipt or credit outstanding and PDF remain
+one consistent amount. Direct-sale invoice PDFs use a cleaner invoice-only
+layout, while other transaction PDFs retain their existing presentation. No
+schema or stock movement changed; Phase 12 remains the stopping boundary.
+
+The later presentation follow-up applies the bold company/detail values and
+bordered row/column line grid to every shared transaction PDF. Document-specific
+titles and labels remain appropriate to invoices, bills, receipts and challans.
+
+## Stock-neutral direct sales (2026-11-30)
+
+Sales now has a one-page Direct Sale workflow for customer, finished SUIT item,
+quantity, rate and paid-cash or credit selection. An authorized Catalog manager
+can create the finished item identity without leaving the page. Confirmation
+creates the immutable invoice, customer open item and balanced revenue journal
+without a stock movement. Paid cash additionally creates and fully applies a
+Finance cash receipt in the same transaction, so the printable invoice shows
+PAID. Credit remains outstanding for the existing Finance cash receipt voucher.
+The additive invoice metadata migration preserves all existing sales, stock and
+customer history. Phase 12 remains the stopping boundary.
+
+## Grouped Fabric In by challan (2026-11-27)
+
+One warehouse receipt can close multiple lines from the same Fabric Out challan. Each fabric keeps separate quantities, gain, loss, quality, FIFO cost and service accrual. Partial returns leave outstanding quantities with the vendor. The operation reuses the existing forms, receipt tables and audit records. See [Grouped Fabric Out and gain](GROUPED_FABRIC_OUT_AND_GAIN.md).
+
+## Grouped Fabric Out and measured gain (2026-11-27)
+
+Fabric Out can confirm the main fabric and additional independent fabrics such as a chiffon dupatta on one vendor/service challan. Each line retains separate FIFO stock, custody and return tracking. Fabric In records an evidenced nonnegative gain without changing issued quantity or history. The additive migration and phpMyAdmin SQL add independent-input flags and receipt gain with database conservation checks. See [Grouped Fabric Out and gain](GROUPED_FABRIC_OUT_AND_GAIN.md). Phase 12 remains the stopping boundary.
+
+The migration is applied to local `irfan_textile` in batch 20. A private backup was taken and the posted history checks matched before and after the migration.
+
 ## Transaction list summaries (2026-11-26)
 
 Purchasing, Processing, Inventory, Production, Finished Goods, Sales and Finance

@@ -2,6 +2,7 @@
 
 use App\Modules\Sales\Http\Controllers\SalesController as C;
 use App\Modules\Sales\Http\Controllers\SalesDocumentController;
+use App\Modules\Sales\Http\Controllers\DirectSaleController;
 use Illuminate\Support\Facades\Route;
 
 // Customer CRUD remains in Parties; no second customer identity master.
@@ -9,6 +10,9 @@ Route::middleware(['auth', 'active.user', 'permission:sales.documents.view'])->p
     Route::get('/', fn () => to_route('sales.index'))->name('overview');
     Route::get('/documents', [C::class, 'index'])->name('index');
     Route::get('/documents/create', [C::class, 'create'])->middleware('permission:sales.documents.manage')->name('create');
+    Route::get('/direct-sale', [DirectSaleController::class, 'create'])->middleware('permission:sales.documents.manage')->name('direct-sale.create');
+    Route::post('/direct-sale', [DirectSaleController::class, 'store'])->middleware('permission:sales.documents.manage')->name('direct-sale.store');
+    Route::post('/direct-sale/items', [DirectSaleController::class, 'quickItem'])->middleware('permission:catalog.masters.manage')->name('direct-sale.items.store');
     Route::post('/documents', [C::class, 'store'])->middleware('permission:sales.documents.manage')->name('store');
     Route::get('/items', [C::class, 'items'])->name('items');
     Route::get('/availability', [C::class, 'availability'])->name('availability');

@@ -1,5 +1,17 @@
 # Deployment
 
+## Stock-neutral direct sale migration (2026-11-30)
+
+Run `php artisan migrate` with PHP 8.3 or newer. Migration
+`2026_11_30_000001_add_stock_neutral_direct_sales.php` only adds direct-sale
+payment metadata and an optional receipt-document reference to `sales_invoices`.
+It does not rewrite sales lines, stock movements, FIFO layers, journals, customer
+open items or prior documents. Confirm that an active SUIT unit, sales posting
+accounts and at least one cash box exist before using paid direct sales.
+For phpMyAdmin deployments, the equivalent reviewed SQL is
+`database/sql/2026_11_30_stock_neutral_direct_sales.sql`; run it once after a
+verified backup and deploy the matching application code in the same release.
+
 Supplier and vendor invoice-rate differences require the migration
 `2026_11_26_000001_add_bill_cost_adjustments`. Run it in the normal deployment
 migration step after a verified local database backup. It installs signed cost
@@ -368,3 +380,6 @@ Obtain operational acceptance of the total-loss, parallel-vendor and posted
 correction boundaries in PROCESSING.md before live use. Run the full suite on
 disposable MySQL 8.4; local validation uses MariaDB 10.4.32. Interactive responsive
 forms and browser printing still require deployment acceptance.
+# 2026-11-27 grouped Fabric Out deployment
+
+Back up the live database and deploy the matching application code. Apply `2026_11_27_000001_add_grouped_fabric_out_and_receipt_gain` with Laravel, or run `database/sql/2026_11_27_grouped_fabric_out_and_receipt_gain.sql` once in phpMyAdmin. Do not apply both independently. The migration is additive and does not replay stock; existing rows receive false/zero defaults. Verify the three new columns and the `chk_p8_b2e03d0b142bcfb8` receipt check before enabling the screens.

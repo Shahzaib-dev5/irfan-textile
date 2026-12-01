@@ -14,11 +14,11 @@ const browser = process.env.PROCESSING_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
 ].find(existsSync);
 assert.ok(browser, 'Set PROCESSING_BROWSER to a compatible Chromium executable.');
-for (const kind of ['out','in']) assert.ok(existsSync(join(fixtures,kind+'.html')), 'Export PHPUnit browser fixtures first: '+kind);
+for (const kind of ['out','in','grouped-in']) assert.ok(existsSync(join(fixtures,kind+'.html')), 'Export PHPUnit browser fixtures first: '+kind);
 const pause = (ms) => new Promise((r) => setTimeout(r,ms));
 const server = createServer((req,res) => {
     const pathname = new URL(req.url,'http://127.0.0.1').pathname;
-    const fixture = /^\/(out|in)\.html$/.exec(pathname);
+    const fixture = /^\/(out|in|grouped-in)\.html$/.exec(pathname);
     if (fixture) {
         const origin='http://127.0.0.1:'+server.address().port;
         const html=readFileSync(join(fixtures,fixture[1]+'.html'),'utf8').replace(/https?:\/\/[^/"\s<>]+/g,origin);
@@ -61,7 +61,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     const open=async(kind)=>{console.log('Checking '+kind);await send('Page.navigate',{url:origin+'/'+kind+'.html'});await waitFor("document.readyState==='complete' && window.Alpine && document.querySelector('#processing-sidebar-links')");if(['dispatch','receipt','bill'].includes(kind))await waitFor("document.getElementsByName('lines[0]["+({dispatch:'source_stock_position_id',receipt:'processing_dispatch_line_id',bill:'processing_receipt_line_id'})[kind]+"]')[0]?.options.length>1");};
     const input=async(name,value)=>{await evaluate(`(()=>{const el=document.getElementsByName(${JSON.stringify(name)})[0];if(!el)throw Error('Missing input');el.value=${JSON.stringify(value)};el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));})()`);await pause(50);};
-    for(const kind of ['out','in']) {
+    for(const kind of ['out','in','grouped-in']) {
         await open(kind);
         assert.ok(await evaluate("getComputedStyle(document.body).fontFamily.includes('Inter')"), 'Compiled stylesheet must be loaded');
         if(kind==='out') {
@@ -82,6 +82,24 @@ try {
             await input('document_date','2026-11-18');
             assert.equal(await evaluate("document.querySelector('[name=agreed_unit_rate_pkr]').value"),'7.25');
             assert.ok(await evaluate("[...document.querySelector('[name=vendor_service_id]').options].filter(o=>o.value&&!o.disabled).length>0"));
+        } else if (kind === 'grouped-in') {
+            const [shirt, dupatta] = await evaluate("Array.from(document.querySelectorAll('input[name$=\"[processing_dispatch_line_id]\"]'), field => field.name.replace('[processing_dispatch_line_id]', ''))");
+            assert.ok(shirt && dupatta && shirt !== dupatta);
+            await input(`${shirt}[output_quantity]`, '62');
+            await input(`${dupatta}[return_unit_code]`, 'PCS');
+            await input(`${dupatta}[output_quantity]`, '15');
+            await input(`${dupatta}[output_source_equivalent_quantity]`, '29');
+            const getReceiptFields = "Object.fromEntries(new FormData(document.querySelector('[name=processing_dispatch_document_id]').form))";
+            const grouped = await evaluate(getReceiptFields);
+            assert.equal(grouped[`${shirt}[output_quantity]`], '62');
+            assert.equal(grouped[`${dupatta}[output_quantity]`], '15');
+            assert.equal(grouped[`${shirt}[output_source_equivalent_quantity]`], undefined);
+            assert.equal(grouped[`${dupatta}[output_source_equivalent_quantity]`], '29');
+            await evaluate(`document.getElementsByName(${JSON.stringify(`${dupatta}[output_quantity]`)})[0].closest('section').querySelector('input[type=checkbox]').click()`);
+            await waitFor(`document.getElementsByName(${JSON.stringify(`${dupatta}[output_quantity]`)})[0].closest('fieldset').disabled`);
+            const partial = await evaluate(getReceiptFields);
+            assert.equal(partial[`${shirt}[output_quantity]`], '62');
+            assert.equal(partial[`${dupatta}[processing_dispatch_line_id]`], undefined);
         } else {
             assert.ok(await evaluate("document.querySelector('[name=next_vendor_party_role_id]').closest('fieldset').disabled"));
             assert.equal(await evaluate("document.querySelector('#fabric-return-stock-unit').value"),'M');

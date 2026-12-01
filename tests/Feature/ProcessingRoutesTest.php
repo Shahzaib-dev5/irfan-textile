@@ -9,6 +9,7 @@ use App\Models\PartyRoleType;
 use App\Models\PaymentTerm;
 use App\Models\ProcessingJob;
 use App\Models\ProcessingReceipt;
+use App\Models\ProcessingRouteVersion;
 use App\Models\ProcessingService as Capability;
 use App\Models\Unit;
 use App\Models\VendorProfile;
@@ -93,10 +94,47 @@ class ProcessingRoutesTest extends TestCase
     public function test_route_discontinuity_is_rejected(): void
     {
         $other = Item::factory()->create(['base_unit_id' => $this->item->base_unit_id, 'is_stocked' => true, 'is_active' => true]);
-        $s = app(ProcessingRoutes::class);
-        $r = $s->create($this->admin->id, ['route_code' => 'BADCHAIN', 'name' => 'Broken route', 'steps' => [$this->stage($this->capability->processing_service_id, $this->item->id, $this->item->id), $this->stage($this->capability->processing_service_id, $other->id, $other->id)]]);
-        $this->expectException(ValidationException::class);
-        $s->publish($this->admin->id, $r->id);
+        $draft = ['route_code' => 'BADCHAIN', 'name' => 'Broken route', 'steps' => [
+            $this->stage($this->capability->processing_service_id, $this->item->id, $this->item->id),
+            $this->stage($this->capability->processing_service_id, $other->id, $other->id) + ['independent_input' => true],
+        ]];
+        $this->from(route('processing.routes'))->post(route('processing.routes.store'), $draft)
+            ->assertRedirect(route('processing.routes'))->assertSessionHasErrors('inventory');
+        $this->assertDatabaseMissing('processing_route_versions', ['route_code' => 'BADCHAIN']);
+
+        $draft['steps'][1]['input_item_id'] = $this->item->id;
+        $this->post(route('processing.routes.store'), $draft)->assertRedirect(route('processing.routes'))->assertSessionHasNoErrors();
+        $route = ProcessingRouteVersion::where('route_code', 'BADCHAIN')->firstOrFail();
+        $this->assertFalse($route->steps->last()->independent_input);
+    }
+
+    public function test_existing_draft_can_link_stage_inputs_and_then_publish(): void
+    {
+        $other = Item::factory()->create(['base_unit_id' => $this->item->base_unit_id, 'is_stocked' => true, 'is_active' => true]);
+        $service = app(ProcessingRoutes::class);
+        $route = $service->create($this->admin->id, ['route_code' => 'OLDCHAIN', 'name' => 'Existing draft', 'steps' => [
+            $this->stage($this->capability->processing_service_id, $this->item->id, $this->item->id),
+            $this->stage($this->capability->processing_service_id, $this->item->id, $other->id),
+        ]]);
+        // Reproduce a draft saved before the form linked its inputs.
+        $route->steps->last()->update(['input_item_id' => $other->id]);
+
+        $page = route('processing.routes');
+        $publish = route('processing.routes.publish', $route);
+        $link = route('processing.routes.link-inputs', $route);
+        $this->get($page)->assertOk()->assertSee('Link stage inputs')->assertSee('Linking will set this input to '.$this->item->name);
+        $this->from($page)->post($publish)->assertSessionHasErrors('inventory');
+        $this->from($page)->post($link)->assertRedirect($page)->assertSessionHasNoErrors();
+
+        $route->refresh();
+        $this->assertSame('draft', $route->state);
+        $this->assertSame($this->item->id, $route->steps->last()->input_item_id);
+        $this->assertSame($other->id, $route->steps->last()->output_item_id);
+        $this->assertDatabaseHas('audit_events', ['entity_table' => 'processing_route_versions', 'entity_key' => $route->id, 'action' => 'draft_inputs_linked']);
+
+        $this->from($page)->post($publish)->assertRedirect($page)->assertSessionHasNoErrors();
+        $this->assertSame('published', $route->fresh()->state);
+        $this->from($page)->post($link)->assertSessionHasErrors('inventory');
     }
 
     public function test_new_service_type_can_be_configured_without_code_changes(): void

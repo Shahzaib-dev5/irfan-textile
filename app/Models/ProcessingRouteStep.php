@@ -18,7 +18,7 @@ class ProcessingRouteStep extends InventoryRecord
 
     protected function casts(): array
     {
-        return ['planned_yield_ratio' => 'decimal:10', 'permitted_normal_loss_fraction' => 'decimal:10'];
+        return ['independent_input' => 'boolean', 'planned_yield_ratio' => 'decimal:10', 'permitted_normal_loss_fraction' => 'decimal:10'];
     }
 
     public function route()

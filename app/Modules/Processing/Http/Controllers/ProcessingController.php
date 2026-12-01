@@ -108,7 +108,12 @@ class ProcessingController extends Controller
 
         $canReceive = $kind === 'dispatch' && $document->status === 'posted' && count($workspace->dispatchLines($header)) > 0;
         $canBill = $kind === 'receipt' && $document->status === 'posted' && count($workspace->billLines($header)) > 0;
-        $nextStep = $kind === 'receipt' ? $header->job->lines->firstWhere('line_no', $header->lines->max('step.line_no') + 1) : null;
+        $nextStep = $kind === 'receipt'
+            ? $header->job->lines->firstWhere('line_no', $header->lines->max('step.line_no') + 1)
+            : null;
+        if ($nextStep?->independent_input) {
+            $nextStep = null;
+        }
         $fabricFlow = ProcessingFabricFlow::with('onwardDocument')->where('document_id', $document->id)->orWhere('onward_document_id', $document->id)->first();
 
         $relatedSummaries = app(TransactionListSummary::class)->forDocuments($related);
@@ -160,6 +165,13 @@ class ProcessingController extends Controller
         $s->publish($r->user()->id, $route);
 
         return back()->with('status', 'Route published. Changes require a new version.');
+    }
+
+    public function linkDraftInputs(Request $r, int $route, ProcessingRoutes $s)
+    {
+        $s->linkDraftInputs($r->user()->id, $route);
+
+        return back()->with('status', 'Draft stage inputs are linked. Review the route before publishing.');
     }
 
     public function createService(Request $r, ProcessingRoutes $s)

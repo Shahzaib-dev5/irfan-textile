@@ -1,5 +1,55 @@
 # Changelog
 
+## 2026-12-01 - Direct-sale discounts and invoice PDF
+
+- Added percentage/PKR item discounts and an optional overall percentage/PKR
+  discount to Direct Sale, with live gross, discount and net totals.
+- Allocated overall discounts into existing immutable invoice-line discounts so
+  accounting, settlements and customer outstanding use the final net amount.
+- Improved Direct Sale field emphasis and its invoice PDF; renamed document
+  labels to invoice labels and removed direct/source/tagline/footer wording only
+  from this invoice type.
+- Added a complete bordered row/column grid to Direct Sale invoice lines and
+  bolded the customer/detail values in the invoice header.
+- Added gross total, combined item/overall discount and net invoice total to the
+  Direct Sale PDF summary.
+- Extended the bold company/detail values and complete bordered line-item grid
+  across every transaction PDF while retaining each document type's own wording.
+- Fixed Goods Receipt PDFs for receipts entered without a purchase order; their
+  source column now states `Without purchase order` instead of dereferencing a
+  missing PO relationship.
+- Removed the `Textile manufacturing & wholesale` tagline from every shared
+  transaction PDF.
+- Unified all Finance report print/PDF layouts with the company header, bold
+  report metadata, bordered row/column tables, report period and print footer.
+  Wide General Ledger, Party Statement and Unpaid Bills reports print landscape;
+  the remaining reports print portrait.
+- Corrected Finance report printing so screen filters never enter the PDF,
+  browser header/footer margin content is suppressed, and company information is
+  followed immediately by the report filter summary in a controlled grid.
+- Kept the Finance company banner visible in print by separating it from the
+  application navigation `header`, which the global print stylesheet hides.
+- Changed top module headings to open their module in the same tab, where the
+  original hierarchical subcategory bar is shown. Nested groups such as Fabric
+  Out/In, Fabric History, Reports/Payables, Voucher and Textile Settings are
+  preserved; final subcategory page links continue to open in new tabs.
+- Refined the top navigation into a two-level dropdown: main categories reveal
+  their subcategories in one row, existing grouped subcategories retain nested
+  dropdowns, and only leaf destinations open a new tab.
+- Constrained top and nested dropdowns to the viewport; right-side Sales and
+  Finance menus align from the right and wrap instead of overflowing the screen.
+- Hid the Financial statements shortcut from the top Finance dropdown without
+  removing or changing the underlying reports.
+
+## 2026-11-30 - Stock-neutral direct sale
+
+- Added a one-page customer/finished-suit/quantity/rate direct sale.
+- Added permission-gated inline finished-item creation.
+- Added atomic cash receipt and settlement for paid sales; credit sales remain
+  collectible through the existing Finance cash receipt voucher.
+- Added PAID / CREDIT status to printable direct-sale invoices.
+- Preserved stock, FIFO, COGS and warehouse quantities exactly.
+
 ## Transaction list summaries (2026-11-26)
 
 Added party, material and quantity previews to purchasing, processing, inventory,
@@ -454,3 +504,11 @@ Production/sales/payment implementation or phase advancement occurred.
 - Simplified Purchase Orders to quantity commitments only. Rates and discounts
   are no longer entered or displayed on orders; actual cost is captured at GRN,
   while supplier reference and notes remain optional.
+# 2026-11-27
+
+- Added multi-line Fabric Out for independent fabrics on one vendor/service challan.
+- Added measured Fabric In gain with stock, costing, audit and database conservation controls.
+- Added an additive Laravel migration and a MySQL 8.4 phpMyAdmin deployment script.
+- Sequential route errors now identify the mismatched stage and item. Grouped Fabric Out receipts and dispatch stock choices respect each fabric line's independent status.
+- The Processing routes form fills sequential stage inputs from the previous output. Existing drafts show proposed item corrections and can link their inputs before publishing.
+- Fabric In receives selected fabrics from one challan on one warehouse receipt, with measurements, stock lots and charges per line.

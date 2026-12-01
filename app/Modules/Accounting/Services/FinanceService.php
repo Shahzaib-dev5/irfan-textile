@@ -99,6 +99,16 @@ class FinanceService
         }, $permission);
     }
 
+    /** Records and fully applies cash received on the direct-sale screen. */
+    public function confirmSaleReceipt(int $actor, array $input): Document
+    {
+        $data = validator($input + ['kind' => 'receipt', 'method' => 'cash'], self::rules())->validate();
+
+        return $this->execute($actor, $data, function (Document $doc) use ($actor, $data) {
+            $this->cash($actor, $doc, $data);
+        }, 'sales.documents.confirm');
+    }
+
     public function role(int $id): PartyRole
     {
         $role = PartyRole::with('party', 'type', 'supplierProfile', 'vendorProfile', 'customerProfile')->lockForUpdate()->findOrFail($id);

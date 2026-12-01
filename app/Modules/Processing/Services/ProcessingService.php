@@ -277,6 +277,9 @@ class ProcessingService
                 validator($line, ['override_reason' => 'required|string|min:10|max:500'])->validate();
                 $this->audit->record('documents', $doc->id, 'negotiated_rate_authorized', null, ['stage' => $s->id, 'source_rate_id' => $r->id, 'source_rate' => $r->unit_rate, 'agreed_rate' => $rate, 'reason' => $line['override_reason']], $actor, $doc->id);
             }
+            if ($s->independent_input) {
+                $qty = $this->positive($line['planned_input_quantity'] ?? '0');
+            }
             $out = bcmul($qty, $s->planned_yield_ratio, 6);
             if (bccomp($out, '0', 6) <= 0) {
                 Guard::fail('Planned output must be positive.');
@@ -349,6 +352,7 @@ class ProcessingService
         $h = $this->execution($doc, $d, 'receipt');
         $mixedReturn = $d['mixed_return'] ?? false;
         foreach ($d['lines'] as $i => $l) {
+            $measurementEvidence = $l['measurement_evidence'] ?? $d['remarks'] ?? '';
             validator($l, ['processing_dispatch_line_id' => 'required|integer', 'disposition' => 'required|in:accepted,rejected', 'source_quantity' => 'required|numeric|gt:0', 'output_quantity' => 'required|numeric|gt:0', 'normal_loss_quantity' => 'nullable|numeric|min:0', 'abnormal_loss_quantity' => 'nullable|numeric|min:0', 'accepted_service_quantity' => 'nullable|numeric|min:0', 'receiving_location_id' => 'required|integer', 'lot_number' => 'required|string|max:80|unique:stock_lots,lot_number', 'roll_number' => 'nullable|string|max:80|unique:fabric_rolls,roll_number', 'quality_status' => 'required|in:pending,released,held,rejected'])->validate();
             $dispatch = ProcessingDispatchLine::with('dispatch.document')->findOrFail($l['processing_dispatch_line_id']);
             if ($dispatch->dispatch->document->status !== 'posted' || $dispatch->dispatch->processing_job_document_id !== $h->processing_job_document_id || $dispatch->dispatch->vendor_party_role_id !== $h->vendor_party_role_id || $doc->document_date->lt($dispatch->dispatch->document->document_date)) {
@@ -373,17 +377,19 @@ class ProcessingService
             $actualLoss = array_key_exists('loss_quantity', $l);
             $normal = D::input($actualLoss ? $l['loss_quantity'] : ($l['normal_loss_quantity'] ?? '0'));
             $abnormal = D::input($actualLoss ? '0' : ($l['abnormal_loss_quantity'] ?? '0'));
+            $gain = D::input($l['gain_quantity'] ?? '0');
             $this->quantityPrecision($s->inputItem, $source);
             $this->quantityPrecision($item, $out);
             $this->quantityPrecision($s->inputItem, $normal);
             $this->quantityPrecision($s->inputItem, $abnormal);
+            $this->quantityPrecision($s->inputItem, $gain);
             $equivalent = $converted ? $this->positive($l['output_source_equivalent_quantity'] ?? '0') : $out;
             $this->quantityPrecision($s->inputItem, $equivalent);
-            if ($converted && (empty($d['remarks']) || strlen($d['remarks']) < 10)) {
+            if ($converted && strlen($measurementEvidence) < 10) {
                 Guard::fail('Record actual cutting/measurement evidence for the counted return.');
             }
-            if (bccomp($source, bcadd($equivalent, bcadd($normal, $abnormal, 6), 6), 6)) {
-                Guard::fail('Issued quantity closed must equal returned output plus loss.');
+            if (bccomp(bcadd($source, $gain, 6), bcadd($equivalent, bcadd($normal, $abnormal, 6), 6), 6)) {
+                Guard::fail('Issued quantity plus measured gain must equal returned output plus loss.');
             }
             if (! $actualLoss && bccomp($normal, bcmul($source, $s->permitted_normal_loss_fraction, 6), 6) > 0) {
                 Guard::fail('Normal loss exceeds the approved route allowance; classify excess as abnormal loss.');
@@ -399,7 +405,7 @@ class ProcessingService
                 Guard::fail('Rate pending: enter the actual rate and billing unit on Fabric In.');
             }
             if ($l['disposition'] === 'rejected') {
-                if (bccomp($normal, '0', 6) || bccomp($abnormal, '0', 6) || bccomp($source, $out, 6) || bccomp((string) ($l['accepted_service_quantity'] ?? 0), '0', 6)) {
+                if (bccomp($normal, '0', 6) || bccomp($abnormal, '0', 6) || bccomp($gain, '0', 6) || bccomp($source, $out, 6) || bccomp((string) ($l['accepted_service_quantity'] ?? 0), '0', 6)) {
                     Guard::fail('Rejected returns preserve the input item and cannot include charges or loss.');
                 }
             } elseif ($mixedReturn) {
@@ -424,7 +430,7 @@ class ProcessingService
                         Guard::fail('Service quantity exceeds billing-unit precision.');
                     }
                     if ($actualPricing) {
-                        if (empty($d['remarks']) || strlen($d['remarks']) < 10) {
+                        if (strlen($measurementEvidence) < 10) {
                             Guard::fail('Record evidence for the actual billable quantity.');
                         }
                         if ($converted && $billingUnit->id === $s->inputItem->base_unit_id && bccomp($service, $equivalent, 6)) {
@@ -435,7 +441,7 @@ class ProcessingService
                         if (! $factor || bccomp(bcmul($service, $factor, 16), $out, 16)) {
                             Guard::fail('Service quantity must reconcile to the configured item conversion.');
                         }
-                    } elseif (empty($d['remarks']) || strlen($d['remarks']) < 10) {
+                    } elseif (strlen($measurementEvidence) < 10) {
                         Guard::fail('Record the inspected piece/set service count evidence in receipt remarks.');
                     }
                 }
@@ -452,7 +458,7 @@ class ProcessingService
                 $roll = FabricRoll::create(['stock_lot_id' => $lot->id, 'roll_number' => $l['roll_number'], 'is_active' => true]);
             }
             $p = $this->newPosition($lot->id, $location->id, $roll?->id);
-            ProcessingReceiptLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'processing_job_step_id' => $s->id, 'processing_dispatch_line_id' => $dispatch->id, 'disposition' => $l['disposition'], 'source_stock_position_id' => $dispatch->contractor_stock_position_id, 'output_stock_position_id' => $p->id, 'source_quantity' => $source, 'output_quantity' => $out, 'output_source_equivalent_quantity' => $equivalent, 'normal_loss_quantity' => $normal, 'abnormal_loss_quantity' => $abnormal, 'accepted_service_quantity' => $service, 'service_accrual_pkr' => $charge, 'billing_unit_id' => $billingUnit->id, 'unit_rate_pkr' => $receiptRate, 'abnormal_loss_cost_pkr' => 0, 'abnormal_loss_account_id' => bccomp($abnormal, '0', 6) > 0 ? $this->documents->account('abnormal_processing_loss') : null]);
+            ProcessingReceiptLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'processing_job_step_id' => $s->id, 'processing_dispatch_line_id' => $dispatch->id, 'disposition' => $l['disposition'], 'source_stock_position_id' => $dispatch->contractor_stock_position_id, 'output_stock_position_id' => $p->id, 'source_quantity' => $source, 'gain_quantity' => $gain, 'output_quantity' => $out, 'output_source_equivalent_quantity' => $equivalent, 'normal_loss_quantity' => $normal, 'abnormal_loss_quantity' => $abnormal, 'accepted_service_quantity' => $service, 'service_accrual_pkr' => $charge, 'billing_unit_id' => $billingUnit->id, 'unit_rate_pkr' => $receiptRate, 'abnormal_loss_cost_pkr' => 0, 'abnormal_loss_account_id' => bccomp($abnormal, '0', 6) > 0 ? $this->documents->account('abnormal_processing_loss') : null]);
         }
     }
 
@@ -624,6 +630,12 @@ class ProcessingService
             if ($this->kind($doc) === 'job' && ! $line->rate_pending) {
                 unset($details['lines'][$index]['rate_pending']);
             }
+            if ($this->kind($doc) === 'job' && ! $line->independent_input) {
+                unset($details['lines'][$index]['independent_input']);
+            }
+            if ($this->kind($doc) === 'receipt' && bccomp((string) $line->gain_quantity, '0', 6) === 0) {
+                unset($details['lines'][$index]['gain_quantity']);
+            }
             if ($this->kind($doc) === 'receipt' && $line->getRawOriginal('billing_unit_id') === null && $line->getRawOriginal('unit_rate_pkr') === null) {
                 unset($details['lines'][$index]['billing_unit_id'], $details['lines'][$index]['unit_rate_pkr']);
             }
@@ -699,7 +711,7 @@ class ProcessingService
             if (bccomp(bcadd(bcsub($issued, $rejected, 6), $this->sum($lines, 'quantity'), 6), $step->planned_input_quantity, 6) > 0) {
                 Guard::fail('Dispatch exceeds the approved stage quantity.');
             }
-            if ($step->line_no > 1) {
+            if ($step->line_no > 1 && ! $step->independent_input) {
                 $prev = ProcessingJobStep::where('document_id', $h->processing_job_document_id)->where('line_no', $step->line_no - 1)->firstOrFail();
                 foreach ($lines->groupBy('source_stock_position_id') as $position => $group) {
                     $eligible = (string) ProcessingReceiptLine::where(fn ($q) => $q->where(fn ($q) => $q->where('processing_job_step_id', $prev->id)->where('disposition', 'accepted'))->orWhere(fn ($q) => $q->where('processing_job_step_id', $stepId)->where('disposition', 'rejected')))->where('output_stock_position_id', $position)->whereHas('receipt.document', fn ($q) => $q->where('status', 'posted'))->sum('output_quantity');

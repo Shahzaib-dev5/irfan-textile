@@ -73,6 +73,10 @@ class DirectFabricPurchaseTest extends TestCase
         $this->assertSame(0, PartyOpenItem::count());
         $this->assertDatabaseHas('receipt_measurements', ['goods_receipt_line_id' => $line->id, 'thaan_count' => 10, 'set_count' => 120, 'measured_meters' => '600.000000']);
         $this->get(route('purchasing.show', $line->document_id))->assertOk()->assertSee('Create supplier bill')->assertSee('Original received measurements')->assertSee('600.000000');
+        $this->get(route('purchasing.pdf', $line->document_id))->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->get(route('purchasing.print', $line->document_id))->assertOk()
+            ->assertSee('Without purchase order');
         $before = StockMovement::count();
         $this->post(route('inventory.direct-fabric-purchase.store'), $data)->assertSessionHasNoErrors();
         $this->assertSame($before, StockMovement::count());

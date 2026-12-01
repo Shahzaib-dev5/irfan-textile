@@ -21,7 +21,7 @@ class ProcessingReceiptLine extends InventoryDocumentPart
 
     protected function casts(): array
     {
-        return ['source_quantity' => 'decimal:6', 'output_quantity' => 'decimal:6', 'output_source_equivalent_quantity' => 'decimal:6', 'normal_loss_quantity' => 'decimal:6', 'abnormal_loss_quantity' => 'decimal:6', 'accepted_service_quantity' => 'decimal:6', 'service_accrual_pkr' => 'decimal:4', 'abnormal_loss_cost_pkr' => 'decimal:4'];
+        return ['gain_quantity' => 'decimal:6', 'source_quantity' => 'decimal:6', 'output_quantity' => 'decimal:6', 'output_source_equivalent_quantity' => 'decimal:6', 'normal_loss_quantity' => 'decimal:6', 'abnormal_loss_quantity' => 'decimal:6', 'accepted_service_quantity' => 'decimal:6', 'service_accrual_pkr' => 'decimal:4', 'abnormal_loss_cost_pkr' => 'decimal:4'];
     }
 
     public function receipt()

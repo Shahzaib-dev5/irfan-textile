@@ -1,5 +1,28 @@
 # Testing and validation
 
+## Direct-sale discounts and invoice presentation (2026-12-01)
+
+`DirectSaleTest` covers percentage item discount plus PKR overall discount,
+immutable line discount storage, net receivable/outstanding, screen controls and
+the Direct Sale-specific invoice text exclusions. PHP 8.4 verification passed all
+four scenarios (45 assertions); after adding explicit blank-discount submission
+coverage, the three unchanged scenarios passed and the corrected discount
+scenario passed independently (8 assertions). Blade compilation and the Vite
+production build also passed.
+
+## Stock-neutral direct sale (2026-11-30)
+
+- `DirectSaleTest`: 3 focused feature tests cover the credit invoice/open item,
+  paid cash receipt and settlement, idempotent retry, printable payment status,
+  inline-item/payment controls and the absence of stock movements.
+- PHP 8.4.9 focused run completed; all 3 tests passed.
+- PHP syntax checks passed for the new service/controller and changed Finance and
+  document services. `php artisan view:cache` passed. `git diff --check` reported
+  no direct-sale whitespace errors (only pre-existing CRLF notices in unrelated
+  changed files).
+- The default `php` executable is PHP 8.2.12 and cannot boot this Laravel install;
+  verification used `C:\php8.4\php.exe` as required by Composer.
+
 ## Transaction list summaries (2026-11-26)
 
 The focused feature run passed 11 tests and 358 assertions. It covers supplier,
@@ -1074,3 +1097,15 @@ Pint and 5 Purchasing JavaScript tests passed. The production-build retry was
 blocked before compilation by a transient Windows/OneDrive access-denied error
 resolving `vite.config.js`; the immediately preceding build for the same JS bundle
 had passed with 71 modules.
+# Grouped Fabric Out and receipt gain (2026-11-27)
+
+- PHP syntax passed for the changed Processing services, request, model and migration on PHP 8.2.12 (with the existing duplicate `mysqli` warning).
+- `git diff --check` passed before the final documentation update.
+- The normal focused command could not start because Composer requires PHP >= 8.3.0 and the available CLI is PHP 8.2.12. A diagnostic run with the platform check bypassed initially found one historical-payload fixture that still modeled only the earlier rate-column migration. After updating it to omit the new zero gain default as a true pre-migration payload, the focused rerun passed: 26 tests / 235 assertions in 115.11 seconds, including both new scenarios.
+- New feature coverage checks one challan with two independent FIFO/custody lines and a 100 M close returning 105 M with a recorded 5 M gain. Exact MySQL 8.4 remains pending.
+- The production Vite build passed outside the restricted sandbox: 71 modules transformed.
+- Blade template compilation passed with the PHP platform check bypassed; `git diff --check` passed with line-ending warnings only.
+- Route continuity follow-up passed 43 tests and 366 assertions on PHP 8.4.9 with the isolated MariaDB 10.4.32 database. `ProcessingFabricFlowTest`, `ProcessingRoutesTest`, and `ProcessingWorkspaceTest` covered grouped confirmation through the form endpoint, separate custody, redispatch stock, and sequential route validation.
+- Linked route form and draft repair passed 44 tests and 391 assertions across the same suites and runtime. The Chromium smoke test verified that following inputs update when an output changes or a stage is removed. It also passed the existing workspace and mobile checks after aligning two assertions with the rendered navigation and job list.
+- Local activation verified the three new columns, the receipt check and matching before-and-after checksums for nine operational tables. The separate MariaDB test database rerun passed grouped Fabric Out and measured Fabric In gain on PHP 8.4.9 (2 tests, 17 assertions).
+- Grouped Fabric In passed 37 tests and 391 assertions on PHP 8.4.9 and isolated MariaDB. The feature test received a shirt in meters and a dupatta in pieces on one receipt, checked separate rates and stock, verified rollback on an invalid second line and checked draft, print and retry behavior. Chromium passed the grouped and individual forms on desktop and mobile, including exclusion of unreceived lines. The Vite production build passed with 71 modules.

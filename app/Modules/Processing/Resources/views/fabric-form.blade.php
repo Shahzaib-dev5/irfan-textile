@@ -7,14 +7,31 @@
 <p class="mb-6 mt-2 text-sm text-slate-600">{{ $kind==='out'?'Choose the vendor, service and actual fabric. The expected processed fabric is prepared automatically.':'Record the processing result, then receive it at your warehouse or hand it directly to another vendor.' }}</p>
 @if($errors->any())<div role="alert" class="mb-5 rounded-xl border border-red-300 bg-red-50 p-4 text-sm">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
 @if($kind==='in' && !$flow)
+<form method="GET" action="{{ route('processing.fabric.in') }}" class="mb-5 rounded-xl border border-line bg-white p-5">
+    <label class="text-sm">Fabric Out challan
+        <select required name="dispatch" class="my-2 block w-full rounded-lg border border-line px-3 py-2">
+            <option value="">Choose a challan to receive</option>
+            @foreach($challans as $documentId => $openLines)
+                @php($dispatch = $openLines->first()->dispatch)
+                <option value="{{ $documentId }}" @selected(($selectedChallan?->document_id ?? $selectedLine?->document_id) === $documentId)>{{ $dispatch->document->number }} / {{ $dispatch->vendor->role->party->legal_name }} / {{ $openLines->count() }} {{ Str::plural('outstanding line', $openLines->count()) }}</option>
+            @endforeach
+        </select>
+    </label>
+    <button class="rounded-lg bg-brand px-4 py-2 text-sm text-white">Load challan</button>
+</form>
+<details class="mb-5 rounded-xl border border-line bg-white" @if($selectedLine) open @endif>
+<summary class="cursor-pointer px-5 py-3 text-sm">Receive an individual line or hand over to another vendor</summary>
 <form method="GET" action="{{ route('processing.fabric.in') }}" class="mb-5 rounded-xl border border-line bg-white p-5"><label class="text-sm">Outstanding Fabric Out / vendor / service<select required name="line" class="my-2 block w-full rounded-lg border border-line px-3 py-2"><option value="">Choose fabric to receive</option>@foreach($dispatchLines as $line)<option value="{{ $line->id }}" @selected($selectedLine?->id===$line->id)>{{ $line->dispatch->vendor->role->party->legal_name }} / {{ $line->dispatch->document->number }} line {{ $line->line_no }} / {{ $line->step->service->name }} / {{ $processing->outstanding($line) }} {{ $line->step->inputItem->baseUnit->code }} outstanding</option>@endforeach</select></label><button class="rounded-lg border border-line px-4 py-2 text-sm">Load fabric</button></form>
 @unless($selectedLine)
 <p class="mb-5 text-sm text-slate-500">Load a meter-based dispatch to receive complete suits and incomplete sets together.</p>
 @endunless
+</details>
 @endif
-@if($kind==='out' || $selectedLine)
+@if($selectedChallan)
+@include('module.processing::grouped-fabric-receipt')
+@elseif($kind==='out' || $selectedLine)
 @php($initialReturnUnit = old('return_unit_code', $values['return_unit_code'] ?? $selectedLine?->step->outputItem->baseUnit->code ?? 'M'))
-<form method="POST" action="{{ route('processing.fabric.store') }}" class="space-y-5" x-data="{date:@js(old('document_date',$values['document_date']??App\Modules\Inventory\Services\InventoryGuard::businessDate())),destination:@js(old('destination',$values['destination']??'warehouse')),cutting:@js((bool)old('cut_before_dispatch',$values['cut_before_dispatch']??false)),returnUnit:@js($initialReturnUnit),disposition:@js(old('disposition',$values['disposition']??'accepted'))}">
+<form method="POST" action="{{ route('processing.fabric.store') }}" class="space-y-5" x-data="{date:@js(old('document_date',$values['document_date']??App\Modules\Inventory\Services\InventoryGuard::businessDate())),destination:@js(old('destination',$values['destination']??'warehouse')),cutting:@js((bool)old('cut_before_dispatch',$values['cut_before_dispatch']??false)),returnUnit:@js($initialReturnUnit),disposition:@js(old('disposition',$values['disposition']??'accepted')),additional:@js(array_values(old('additional_lines',$values['additional_lines']??[])))}">
 @csrf
 <input type="hidden" name="kind" value="{{ $kind }}"><input type="hidden" name="request_key" value="{{ old('request_key',$values['request_key']??(string)Illuminate\Support\Str::uuid()) }}">
 <section class="rounded-xl border border-line bg-white p-5"><label class="text-sm">Date<input type="date" required name="document_date" x-model="date" class="mt-1 block rounded-lg border border-line px-3 py-2"></label></section>
@@ -25,8 +42,20 @@
 <label class="text-sm">Quantity in the selected fabric's stock unit<input required type="number" min="0.000001" step="0.000001" name="quantity" value="{{ old('quantity',$values['quantity']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"><span class="text-xs text-slate-500">For meter stock, enter measured meters. Roll counts do not convert automatically.</span></label>
 <label class="text-sm">Instructions<input name="instructions" maxlength="500" value="{{ old('instructions',$values['instructions']??'') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
 </section>
+<section class="rounded-xl border border-line bg-white p-5" x-show="!cutting">
+<div class="flex items-center justify-between gap-3"><div><h3 class="font-semibold">Other fabric on the same challan</h3><p class="text-xs text-slate-500">Add chiffon dupatta or another stocked fabric going to the same vendor and service.</p></div><button type="button" class="rounded-lg border border-line px-3 py-2 text-sm" @click="additional.push({})">Add fabric</button></div>
+<template x-for="(line,index) in additional" :key="index"><div class="mt-4 grid gap-3 border-t border-line pt-4 md:grid-cols-2">
+<label class="text-sm md:col-span-2">Available fabric / lot / roll<select required :name="`additional_lines[${index}][source_stock_position_id]`" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"><option value="">Select actual stock</option>@foreach($stock as $p)<option value="{{ $p->id }}" :selected="String(line.source_stock_position_id||'')==='{{ $p->id }}'">{{ $p->lot->item->name }} / {{ $p->lot->lot_number }} / {{ bcsub($p->balance->on_hand_quantity,$p->balance->reserved_quantity,6) }} {{ $p->lot->item->baseUnit->code }}</option>@endforeach</select></label>
+<label class="text-sm">Quantity<input required type="number" min="0.000001" step="0.000001" :name="`additional_lines[${index}][quantity]`" x-model="line.quantity" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
+<label class="text-sm">Fabric type<input required maxlength="100" :name="`additional_lines[${index}][fabric_type]`" x-model="line.fabric_type" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
+<label class="text-sm">Color / shade<input maxlength="100" :name="`additional_lines[${index}][color]`" x-model="line.color" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
+<label class="text-sm">Component type<input maxlength="100" :name="`additional_lines[${index}][component_type]`" x-model="line.component_type" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
+<label class="text-sm">Design reference<input maxlength="100" :name="`additional_lines[${index}][design_reference]`" x-model="line.design_reference" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
+<button type="button" class="text-left text-sm text-red-700" @click="additional.splice(index,1)">Remove this fabric</button>
+</div></template>
+</section>
 <section class="rounded-xl border border-line bg-white p-5">
-<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="cut_before_dispatch" value="1" x-model="cutting">Cut meter stock into pieces before sending</label>
+<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="cut_before_dispatch" value="1" x-model="cutting" @change="if(cutting) additional=[]">Cut meter stock into pieces before sending</label>
 <fieldset x-cloak x-show="cutting" :disabled="!cutting" class="mt-4 grid gap-4 md:grid-cols-2">
 <p class="text-sm md:col-span-2">Enter consumed meters in Quantity above. Confirmation records cutting and sends the resulting pieces together. Consumed meters = retained meters + losses.</p>
 @foreach(['cut_piece_quantity'=>'Actual cut pieces (PCS)','cut_retained_meters'=>'Meters retained in these pieces','cut_normal_loss'=>'Normal cutting loss (M)','cut_abnormal_loss'=>'Abnormal cutting loss (M)'] as $field=>$label)
@@ -57,6 +86,7 @@
 @else
 <label class="text-sm">Loss ({{ $selectedLine->step->inputItem->baseUnit->code }})<input required type="number" min="0" step="0.000001" name="loss_quantity" value="{{ old('loss_quantity',$values['loss_quantity']??'0') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
 @endif
+<label class="text-sm">Measured increase / gain ({{ $selectedLine->step->inputItem->baseUnit->code }})<input required type="number" min="0" step="0.000001" name="gain_quantity" value="{{ old('gain_quantity',$values['gain_quantity']??'0') }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"><span class="text-xs text-slate-500">Use only when the physical fabric increased during processing.</span></label>
 <input type="hidden" name="return_unit_code" :value="returnUnit" value="{{ $initialReturnUnit }}">
 <label class="text-sm">Returned stock unit
     <select id="fabric-return-stock-unit" :value="returnUnit==='MIXED'?'SUIT':returnUnit" @change="returnUnit=$event.target.value; if(returnUnit==='SUIT') destination='warehouse'" class="mt-1 block w-full rounded-lg border border-line px-3 py-2">
@@ -89,7 +119,7 @@
 @if($canReturnSuitSets)
 @include('module.processing::mixed-return-fields')
 @endif
-<p class="text-xs text-slate-500 md:col-span-2">Quantity closed = retained source quantity + loss. For pieces returned against meters, enter actual retained meters separately. The remaining source quantity stays with the vendor.</p>
+<p class="text-xs text-slate-500 md:col-span-2">Quantity closed + measured gain = retained source quantity + loss. For pieces returned against meters, enter actual retained meters separately. The remaining source quantity stays with the vendor.</p>
 <fieldset x-show="disposition==='accepted'" :disabled="disposition!=='accepted'" class="grid gap-4 md:col-span-2 md:grid-cols-2">
 <label class="text-sm">Actual service rate (PKR)<input :required="disposition==='accepted'" type="number" min="0" step="0.00000001" name="actual_unit_rate_pkr" value="{{ old('actual_unit_rate_pkr',$values['actual_unit_rate_pkr']??($selectedLine->step->rate_pending?'':$selectedLine->step->agreed_unit_rate_pkr)) }}" class="mt-1 block w-full rounded-lg border border-line px-3 py-2"></label>
 <label class="text-sm">Rate per<select name="actual_billing_unit_id" class="mt-1 block w-full rounded-lg border border-line px-3 py-2">@foreach($billingUnits as $unit)<option value="{{ $unit->id }}" @selected(old('actual_billing_unit_id',$values['actual_billing_unit_id']??$selectedLine->step->billing_unit_id)==$unit->id)>{{ $unit->code }} / {{ $unit->name }}</option>@endforeach</select></label>

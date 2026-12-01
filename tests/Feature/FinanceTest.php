@@ -73,7 +73,13 @@ class FinanceTest extends TestCase
         $this->get(route('finance.report', ['report' => 'open']))->assertOk()->assertSee($bill->number)
             ->assertSee($this->supplier->party->legal_name)->assertDontSee($this->item->name);
         $ledgerUrl = route('finance.report', ['report' => 'ledger', 'from' => $this->date, 'to' => $this->date]);
-        $this->get($ledgerUrl)->assertOk()->assertSee($bill->number)->assertDontSee($this->item->name);
+        $this->get($ledgerUrl)->assertOk()->assertSee($bill->number)->assertDontSee($this->item->name)
+            ->assertSee('report-sheet')->assertSee('report-brand')->assertSee('General ledger')
+            ->assertSee('Generated from posted journals')
+            ->assertSee('class="report-brand" role="banner"', false)
+            ->assertDontSee('<header class="report-brand"', false)
+            ->assertSee('.no-print,.finance-report form.no-print,.finance-report .screen-heading{display:none!important}', false)
+            ->assertSee('margin:0}.no-print', false);
         $this->actingAs($this->admin)->get(route('finance.report', ['report' => 'open']))->assertOk()
             ->assertSee($this->item->name)->assertSee('Billed 100 M');
         $this->get($ledgerUrl)->assertOk()->assertSee($this->item->name)->assertSee('Billed 100 M');

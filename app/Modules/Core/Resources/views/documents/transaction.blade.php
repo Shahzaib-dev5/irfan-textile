@@ -20,6 +20,7 @@
         .eyebrow { margin-bottom: 3pt; color: #668078; font-size: 7pt; font-weight: bold; letter-spacing: 1pt; text-transform: uppercase; }
         .company-name { margin: 0; color: #173f35; font-size: 15pt; font-weight: bold; }
         .company-details { margin-top: 3pt; color: #61766f; font-size: 8pt; }
+        .company-address { color: #263f37; font-weight: bold; }
         .document-chip { width: 32%; padding: 9pt 11pt; text-align: right; background: #f0f6f3; border: 1pt solid #dce9e3; }
         .document-chip .label { color: #6d8179; font-size: 7pt; letter-spacing: .7pt; text-transform: uppercase; }
         .document-chip .number { margin-top: 4pt; color: #173f35; font-size: 11pt; font-weight: bold; }
@@ -34,18 +35,27 @@
         .meta td { width: 50%; padding: 7pt 9pt; vertical-align: top; background: #f5f8f6; border: 1pt solid #e4ece7; }
         .meta .meta-label { display: block; margin-bottom: 3pt; color: #72847d; font-size: 7pt; text-transform: uppercase; letter-spacing: .5pt; }
         .meta .meta-value { color: #263f37; font-size: 8.5pt; word-wrap: break-word; }
+        .meta .meta-value { font-weight: bold; }
         .section-title { margin: 16pt 0 7pt; color: #31564b; font-size: 8pt; text-transform: uppercase; letter-spacing: .8pt; }
         .lines { width: 100%; border-collapse: collapse; table-layout: fixed; }
         .lines thead { display: table-header-group; }
         .lines th { padding: 8pt 5pt; color: #fff; background: #245d4f; font-size: 7.5pt; font-weight: bold; text-align: left; word-wrap: break-word; }
         .lines td { padding: 7pt 5pt; border-bottom: 1pt solid #dfe8e3; vertical-align: top; color: #30473f; font-size: 7.5pt; word-wrap: break-word; white-space: pre-line; }
         .lines tbody tr:nth-child(even) { background: #f7faf8; }
+        .lines { border: 1pt solid #b8ccc4; }
+        .lines th { border: 1pt solid #d4e2dc; }
+        .lines td { border: 1pt solid #cbdad4; }
         .numeric { text-align: right !important; }
         .empty { padding: 18pt !important; color: #71847d !important; text-align: center; }
         .total-wrap { margin-top: 11pt; text-align: right; }
         .total { display: inline-block; min-width: 190pt; padding: 9pt 12pt; color: #173f35; background: #eaf4f0; border-left: 3pt solid #176b58; text-align: right; }
         .total-label { color: #5f766d; font-size: 8pt; text-transform: uppercase; letter-spacing: .5pt; }
         .total-value { margin-top: 2pt; font-size: 14pt; font-weight: bold; }
+        .summary-total { display: inline-table; min-width: 230pt; border-collapse: collapse; background: #f4f8f6; border-left: 3pt solid #176b58; }
+        .summary-total td { padding: 6pt 10pt; border-bottom: 1pt solid #dce8e3; }
+        .summary-total tr:last-child td { color: #173f35; background: #eaf4f0; border-bottom: 0; font-size: 11pt; font-weight: bold; }
+        .summary-total .summary-label { color: #5f766d; text-align: left; }
+        .summary-total .summary-value { font-weight: bold; text-align: right; }
         .notes { margin-top: 17pt; padding: 9pt 11pt; background: #f6f8f7; border-left: 2pt solid #a8c4b8; page-break-inside: avoid; }
         .notes-title { margin-bottom: 4pt; color: #426458; font-size: 8pt; font-weight: bold; text-transform: uppercase; letter-spacing: .5pt; }
         .notes-body { color: #566c63; font-size: 8pt; white-space: pre-line; word-wrap: break-word; }
@@ -57,7 +67,7 @@
         @media print { .toolbar { display: none; } }
     </style>
 </head>
-<body class="{{ $document->status }}">
+<body class="{{ $document->status }} {{ ($directSaleInvoice ?? false) ? 'direct-sale-invoice' : '' }}">
     @if($printable)
         <div class="toolbar"><button type="button" onclick="window.print()">Print {{ strtolower($title) }} / Save as PDF</button></div>
     @endif
@@ -76,14 +86,13 @@
                     <span class="brand-mark">{{ strtoupper(substr($company?->legal_name ?? 'IT', 0, 2)) }}</span>
                 @endif
                 <div class="company">
-                    <p class="eyebrow">Textile manufacturing &amp; wholesale</p>
                     <p class="company-name">{{ $company?->legal_name ?? 'Company name' }}</p>
-                    @if($company?->address_text)<p class="company-details">{{ $company->address_text }}</p>@endif
+                    @if($company?->address_text)<p class="company-details company-address">{{ $company->address_text }}</p>@endif
                     <p class="company-details">{{ collect([$company?->phone, $company?->email])->filter()->implode(' · ') }}</p>
                 </div>
             </td>
             <td class="document-chip">
-                <p class="label">Document number</p>
+                <p class="label">{{ ($directSaleInvoice ?? false) ? 'Invoice number' : 'Document number' }}</p>
                 <p class="number">{{ $document->number ?? 'Draft #'.$document->id }}</p>
                 <p class="status">{{ App\Modules\Core\Support\DocumentPresentation::status($document->status) }}</p>
             </td>
@@ -92,7 +101,7 @@
 
     <div class="title-row">
         <h1>{{ $title }}</h1>
-        <p class="module-label">{{ str_replace('-', ' ', $module) }} document</p>
+        @unless($directSaleInvoice ?? false)<p class="module-label">{{ str_replace('-', ' ', $module) }} document</p>@endunless
     </div>
 
     @if($document->status !== 'posted')
@@ -113,7 +122,7 @@
         </tbody></table>
     @endif
 
-    <p class="section-title">Document details</p>
+    <p class="section-title">{{ ($directSaleInvoice ?? false) ? 'Invoice details' : 'Document details' }}</p>
     <table class="lines">
         <thead><tr>
             @foreach($columns as $column)
@@ -137,10 +146,13 @@
     </table>
 
     @if($total !== null)
-        <div class="total-wrap"><div class="total">
-            <p class="total-label">{{ $kind === 'receipt' ? 'Accepted service charges' : 'Document total' }}</p>
-            <p class="total-value">PKR {{ $total }}</p>
-        </div></div>
+        <div class="total-wrap">
+            @if(!empty($summaryTotals))
+                <table class="summary-total"><tbody>@foreach($summaryTotals as $label => $amount)<tr><td class="summary-label">{{ $label }}</td><td class="summary-value">PKR {{ $amount }}</td></tr>@endforeach</tbody></table>
+            @else
+                <div class="total"><p class="total-label">{{ $kind === 'receipt' ? 'Accepted service charges' : 'Document total' }}</p><p class="total-value">PKR {{ $total }}</p></div>
+            @endif
+        </div>
     @endif
 
     @if(filled($notes))
@@ -148,6 +160,6 @@
     @endif
 
     <table class="signatures"><tr><td>Prepared by</td><td>Checked / authorized by</td><td>Received / acknowledged by</td></tr></table>
-    <p class="footnote">{{ $kind === 'bill' ? 'This document records an obligation; it is not proof of payment.' : 'This document records the transaction details shown above.' }} Reprinted copies refer to the same transaction.</p>
+    @unless($directSaleInvoice ?? false)<p class="footnote">{{ $kind === 'bill' ? 'This document records an obligation; it is not proof of payment.' : 'This document records the transaction details shown above.' }} Reprinted copies refer to the same transaction.</p>@endunless
 </body>
 </html>

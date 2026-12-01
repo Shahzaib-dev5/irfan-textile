@@ -188,6 +188,11 @@ class SalesService
         }
     }
 
+    public function assertDirectCredit(PartyRole $customer, string $amount): void
+    {
+        $this->credit($customer, $amount);
+    }
+
     private function orderLine(int $id, int $customer, string $date, bool $requireOpen = true): SalesOrderLine
     {
         $line = SalesOrderLine::with('order.document', 'item.baseUnit', 'unit')->lockForUpdate()->findOrFail($id);
