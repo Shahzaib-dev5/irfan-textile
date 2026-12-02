@@ -26,6 +26,25 @@ use Illuminate\Validation\ValidationException;
 
 class CatalogService
 {
+    private const ITEM_REFERENCE_COLUMNS = [
+        'bill_of_material_lines' => ['component_item_id'],
+        'fabric_measurement_items' => ['source_item_id', 'output_item_id'],
+        'fabric_return_component_items' => ['source_item_id', 'output_item_id'],
+        'goods_receipt_lines' => ['item_id'],
+        'manufacturing_batch_materials' => ['component_item_id'],
+        'processing_job_steps' => ['input_item_id', 'output_item_id'],
+        'processing_route_steps' => ['input_item_id', 'output_item_id'],
+        'product_pack_specs' => ['packed_item_id'],
+        'product_pack_spec_lines' => ['component_item_id'],
+        'product_variants' => ['item_id'],
+        'purchase_invoice_lines' => ['item_id'],
+        'purchase_order_lines' => ['item_id'],
+        'sales_dispatch_lines' => ['direct_item_id'],
+        'sales_invoice_lines' => ['item_id'],
+        'sales_order_lines' => ['item_id'],
+        'stock_lots' => ['item_id'],
+    ];
+
     public function save(string $master, array $input, ?int $id = null, bool $purchaseDefinition = false): Model
     {
         $modelClass = CatalogRegistry::model($master);
@@ -65,6 +84,35 @@ class CatalogService
             ProductPackSpec::where('packed_item_id', $item->id)->where('state', 'published')->exists()
             || ProductPackSpecLine::where('component_item_id', $item->id)->whereHas('spec', fn ($q) => $q->where('state', 'published'))->exists()
         );
+    }
+
+    public function deleteItem(Item $item): void
+    {
+        DB::transaction(function () use ($item): void {
+            $this->lockCatalog();
+            $item = Item::query()->lockForUpdate()->findOrFail($item->id);
+
+            if ($item->textile_definition_id) {
+                $this->fail('item', 'This item belongs to a shared textile definition and cannot be deleted. Mark it inactive instead.');
+            }
+
+            foreach (self::ITEM_REFERENCE_COLUMNS as $table => $columns) {
+                if (! Schema::hasTable($table)) {
+                    continue;
+                }
+                foreach ($columns as $column) {
+                    if (DB::table($table)->where($column, $item->id)->exists()) {
+                        $this->fail('item', 'This item is already used by stock or another business record and cannot be deleted. Mark it inactive instead.');
+                    }
+                }
+            }
+
+            $before = $item->toArray();
+            $item->conversions()->delete();
+            $item->fabricSpecification()->delete();
+            $item->delete();
+            app(AuditLogger::class)->record('items', $item->id, 'deleted', $before, null);
+        }, 3);
     }
 
     private function lockCatalog(): void

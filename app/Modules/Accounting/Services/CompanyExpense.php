@@ -22,8 +22,8 @@ class CompanyExpense
             'new_expense_code' => 'required_without:expense_account_id|nullable|string|max:30',
             'new_expense_name' => 'required_with:new_expense_code|nullable|string|max:150',
             'amount' => 'required|decimal:0,4|gt:0|lt:10000000000000000',
-            'reference' => 'required|string|max:100',
-            'description' => 'required|string|min:5|max:500',
+            'reference' => 'nullable|string|max:100',
+            'description' => 'nullable|string|max:500',
         ])->validate();
 
         return DB::transaction(function () use ($actor, $data) {
@@ -63,8 +63,12 @@ class CompanyExpense
                 'kind' => 'cash_journal',
                 'idempotency_key' => $data['idempotency_key'],
                 'document_date' => $data['document_date'],
-                'reference' => $data['reference'],
-                'description' => $data['description'],
+                'reference' => filled($data['reference'] ?? null)
+                    ? $data['reference']
+                    : 'EXP-'.strtoupper(substr(str_replace('-', '', $data['idempotency_key']), 0, 12)),
+                'description' => filled($data['description'] ?? null)
+                    ? $data['description']
+                    : $expense->name.' paid from '.$source->name,
                 'lines' => [
                     ['ledger_account_id' => $expense->id, 'debit' => $data['amount'], 'credit' => '0'],
                     ['ledger_account_id' => $cashAccount->id, 'debit' => '0', 'credit' => $data['amount']],

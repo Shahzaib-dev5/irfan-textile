@@ -1,6 +1,9 @@
 @extends('module.core::layouts.app')
 @section('title',$document->number)
 @section('content')
+@if($document->type->code === 'finance_cash_journal' && auth()->user()->hasPermissionTo('accounting.finance.post'))
+<div class="mb-4 no-print"><a class="inline-block rounded-lg bg-brand px-4 py-2 text-sm text-white" href="{{ route('finance.expenses.create') }}">New company expense</a></div>
+@endif
 <div class="finance"><h1 class="text-2xl font-semibold">{{ \App\Modules\Accounting\Support\FinanceVoucherLabel::forCode($document->type->code,$document->type->name) }} · {{ $document->number }}</h1><p class="mt-2 text-sm">{{ $document->document_date->format('d M Y') }} · {{ $document->status }} · Source ID #{{ $document->id }}</p><div class="mt-4 flex gap-3 no-print"><a class="action" href="{{ route('finance.document',[$document,'pdf']) }}">Download A4 PDF</a><a class="action" href="{{ route('finance.document',[$document,'print']) }}" target="_blank">Print</a>@if($document->type->module_code==='accounting' && $document->status==='posted' && !$document->reversal_of_document_id && !$reconciliation && auth()->user()->hasPermissionTo('accounting.finance.reverse'))<a class="action" href="{{ route('finance.create',['kind'=>'reversal','source_document_id'=>$document->id]) }}">Reverse voucher</a>@endif</div>
 @if($document->reversal_of_document_id)<p class="panel">Reversal of <a class="text-brand" href="{{ route('finance.show',$document->reversal_of_document_id) }}">document #{{ $document->reversal_of_document_id }}</a>: {{ $document->reason }}</p>@endif
 @if($directVendorBill)

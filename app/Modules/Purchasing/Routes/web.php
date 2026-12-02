@@ -31,5 +31,6 @@ Route::middleware(['auth', 'active.user'])->prefix('purchasing')->name('purchasi
     });
     Route::post('/documents', [PurchasingController::class, 'save'])->middleware('permission:purchasing.documents.manage')->name('store');
     Route::put('/documents/{document}', [PurchasingController::class, 'save'])->middleware('permission:purchasing.documents.manage')->name('update');
+    Route::delete('/documents/{document}', [PurchasingController::class, 'destroy'])->middleware('permission:purchasing.documents.manage')->name('destroy');
     Route::post('/documents/{document}/{action}', [PurchasingController::class, 'action'])->whereIn('action', ['confirm', 'submit', 'post', 'cancel', 'return_to_draft', 'close', 'reject_delivery'])->name('action');
 });

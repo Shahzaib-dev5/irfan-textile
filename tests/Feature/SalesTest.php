@@ -168,6 +168,11 @@ class SalesTest extends TestCase
         $this->sales->cancel($this->admin->id, $doc->id, 0, 'Duplicate draft entry was created');
         $this->assertSame('cancelled', $doc->fresh()->status);
         $this->invalid(fn () => $this->sales->post($this->admin->id, $doc->id, $d['idempotency_key'], 0), 'already confirmed');
+
+        $draft = $this->sales->save($this->admin->id, $this->salesData('order', [['item_id' => $this->variant->item_id, 'quantity' => '1', 'unit_price' => '100']]));
+        $this->get(route('sales.show', $draft))->assertOk()->assertSee('Delete draft');
+        $this->delete(route('sales.destroy', $draft), ['lock_version' => $draft->lock_version])->assertSessionHasNoErrors();
+        $this->assertSame('cancelled', $draft->fresh()->status);
     }
 
     public function test_wholesale_rejects_fabric_fractional_suits_and_excessive_discounts(): void

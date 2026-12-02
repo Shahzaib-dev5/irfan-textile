@@ -19,6 +19,15 @@ abstract class CatalogMaster extends Model
 
     protected static function booted(): void
     {
-        static::deleting(fn () => throw new LogicException('Deactivate catalog records to retain references.'));
+        static::deleting(function (CatalogMaster $record): void {
+            if (! $record->allowsDeletion()) {
+                throw new LogicException('Deactivate catalog records to retain references.');
+            }
+        });
+    }
+
+    protected function allowsDeletion(): bool
+    {
+        return false;
     }
 }

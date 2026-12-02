@@ -125,8 +125,10 @@ class SimplePurchasingFlowTest extends TestCase
         $this->assertSame('draft', $draft->status);
         $data = $this->orderData();
         $this->post(route('purchasing.orders.store'), $data)->assertForbidden();
-        $this->get(route('purchasing.print', $draft))->assertOk()->assertSee('DRAFT - For review only.');
-        $this->assertSame(1, Document::count());
+        $this->get(route('purchasing.print', $draft))->assertOk()->assertSee('Draft preview only. This document has not been confirmed or posted.');
+        $this->get(route('purchasing.orders.show', $draft))->assertOk()->assertSee('Edit saved entry')->assertSee('Delete draft');
+        $this->delete(route('purchasing.destroy', $draft), ['lock_version' => $draft->lock_version])->assertSessionHasNoErrors();
+        $this->assertSame('cancelled', $draft->fresh()->status);
     }
 
     public function test_wholesale_user_cannot_enter_purchasing_processing_or_download_their_pdfs(): void

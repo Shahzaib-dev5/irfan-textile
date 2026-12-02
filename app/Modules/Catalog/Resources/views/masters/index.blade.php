@@ -63,7 +63,7 @@
                                 @endswitch
                             </td>
                             <td class="px-2 py-2 align-middle sm:px-3"><span class="inline-flex rounded-full px-1.5 py-1 text-[9px] {{ $row->is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500' }}">{{ $row->is_active ? 'Active' : 'Inactive' }}</span></td>
-                            <td class="px-2 py-2 text-right align-middle whitespace-nowrap sm:px-3"><a href="{{ route('catalog.show',['master'=>$master,'record'=>$row->id]) }}" class="text-[10px] font-medium text-brand">View</a>@can('update',$row)<a href="{{ route('catalog.edit',['master'=>$master,'record'=>$row->id]) }}" class="ml-2 text-[10px] font-medium text-brand">Edit</a>@endcan</td>
+                            <td class="px-2 py-2 text-right align-middle whitespace-nowrap sm:px-3"><a href="{{ route('catalog.show',['master'=>$master,'record'=>$row->id]) }}" class="text-[10px] font-medium text-brand">View</a>@can('update',$row)<a href="{{ route('catalog.edit',['master'=>$master,'record'=>$row->id]) }}" class="ml-2 text-[10px] font-medium text-brand">Edit</a>@endcan @if($master==='items')@can('delete',$row)<form method="POST" action="{{ route('catalog.items.destroy',$row->id) }}" class="inline" onsubmit="return confirm('Delete this unused textile item permanently? This cannot be undone.')">@csrf @method('DELETE')<button type="submit" class="ml-2 text-[10px] font-medium text-rose-700">Delete</button></form>@endcan @endif</td>
                         </tr>
                     @empty
                         <tr><td colspan="5" class="px-5 py-10 text-center text-sm text-slate-500">No {{ strtolower($label) }} match these filters. Clear the filters or add a new definition.</td></tr>

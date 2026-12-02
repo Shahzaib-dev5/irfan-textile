@@ -114,5 +114,8 @@ class SimpleProcessingFlowTest extends TestCase
         $draft = $this->sendData('job', $data);
         $this->assertSame('draft', $draft->status);
         $this->get(route('processing.print', $draft))->assertOk()->assertSee('Draft preview only. This document has not been confirmed or posted.');
+        $this->get(route('processing.jobs.show', $draft))->assertOk()->assertSee('Delete draft');
+        $this->delete(route('processing.destroy', $draft), ['lock_version' => $draft->lock_version])->assertSessionHasNoErrors();
+        $this->assertSame('cancelled', $draft->fresh()->status);
     }
 }

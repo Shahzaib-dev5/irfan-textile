@@ -1655,3 +1655,23 @@ MySQL 8.4, browser/printing, accounting and operational boundaries. This is not 
 claim of production acceptance. Install pending additive migrations/configuration
 on the intended connection before using Processing. Stop after Phase 8; no
 Production or later phase was started or is authorized.
+# Textile item edit and guarded delete (2026-12-01)
+
+Textile Items now expose manager-authorized Edit and Delete actions on the list.
+Edit continues to use the existing Catalog validation and protected-identity rules.
+Delete is intentionally limited to unused standalone items: shared textile
+definitions and references from purchasing, inventory, processing, production,
+finished-goods specifications or sales block deletion and direct the operator to
+mark the item inactive instead. Successful deletion removes the item's fabric
+specification and unit conversions in one transaction and records an audit event.
+No schema change or new business phase was introduced.
+# Purchasing, Processing and Sales draft maintenance (2026-12-01)
+
+Purchasing continues to provide full draft editing and now provides an explicit
+Delete draft action. Processing and Sales saved entries also provide Delete draft.
+Deletion uses each module's existing locked cancellation service, so unfinished
+records leave active work while their document number/reference and audit history
+remain available. Confirmed documents never expose Edit/Delete because their
+stock, custody, journal and party-open-item effects are immutable; corrections
+continue through returns, credits and reversals. Fabric Out/In drafts retain their
+existing dedicated editor. No schema or SQL deployment change was required.

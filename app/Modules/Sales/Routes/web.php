@@ -18,6 +18,7 @@ Route::middleware(['auth', 'active.user', 'permission:sales.documents.view'])->p
     Route::get('/availability', [C::class, 'availability'])->name('availability');
     Route::get('/customer-history/{customer}', [C::class, 'history'])->whereNumber('customer')->name('history');
     Route::get('/documents/{document}', [C::class, 'show'])->whereNumber('document')->name('show');
+    Route::delete('/documents/{document}', [C::class, 'destroy'])->middleware('permission:sales.documents.manage')->whereNumber('document')->name('destroy');
     Route::post('/documents/{document}/{action}', [C::class, 'action'])->whereNumber('document')->whereIn('action', ['post', 'cancel', 'close', 'reserve', 'release'])->name('action');
     Route::get('/documents/{document}/{format}', SalesDocumentController::class)->whereNumber('document')->whereIn('format', ['pdf', 'print'])->name('document');
 });

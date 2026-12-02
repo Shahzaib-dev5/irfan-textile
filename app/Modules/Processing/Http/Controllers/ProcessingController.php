@@ -134,6 +134,16 @@ class ProcessingController extends Controller
         return redirect()->route(ProcessingWorkspace::route($s->kind($document), 'show'), $document)->with('status', 'Processing action completed.');
     }
 
+    public function destroy(Request $r, Document $document, ProcessingService $s)
+    {
+        $this->authorize('processing.create');
+        $data = $r->validate(['lock_version' => ['required', 'integer', 'min:0']]);
+        $kind = $s->kind($document);
+        $s->cancel($r->user()->id, $document->id, (int) $data['lock_version'], 'Draft deleted by operator.');
+
+        return to_route(ProcessingWorkspace::route($kind, 'index'))->with('status', 'Draft deleted. Its audit history was retained.');
+    }
+
     public function routes()
     {
         $this->authorize('processing.viewAny');

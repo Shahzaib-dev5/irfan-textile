@@ -1,6 +1,9 @@
 @extends('module.core::layouts.app')
 @section('title',$document->number ?? 'Processing draft')
 @section('content')
+@if($document->status==='draft' && auth()->user()->hasPermissionTo('processing.documents.manage'))
+<form method="POST" action="{{ route('processing.destroy',$document) }}" class="mb-4 flex justify-end print:hidden" onsubmit="return confirm('Delete this saved draft? Confirmed processing history cannot be deleted.')">@csrf @method('DELETE')<input type="hidden" name="lock_version" value="{{ $document->lock_version }}"><button class="rounded-lg border border-rose-200 px-4 py-2 text-sm text-rose-700">Delete draft</button></form>
+@endif
 @include('module.processing::nav')
 @php($company=App\Models\Company::find(1))
 <div class="mb-6 flex flex-wrap justify-between gap-4"><div><p class="text-xs uppercase tracking-widest text-slate-400">{{ $company?->legal_name }}</p><h1 class="mt-1 text-2xl font-semibold">{{ $document->type->name }} · {{ $document->number ?? 'Draft #'.$document->id }}</h1><p class="mt-2 text-sm text-slate-500">{{ $document->document_date->format('d M Y') }} · {{ App\Modules\Core\Support\DocumentPresentation::status($document->status) }}</p></div><div class="flex flex-wrap gap-2 print:hidden"><a class="h-fit rounded-lg bg-brand px-4 py-2 text-sm text-white" href="{{ route('processing.pdf',$document) }}">Download PDF</a><a target="_blank" rel="noopener" class="h-fit rounded-lg border border-line bg-white px-4 py-2 text-sm" href="{{ route('processing.print',$document) }}">Print document</a></div></div>

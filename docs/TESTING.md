@@ -1109,3 +1109,25 @@ had passed with 71 modules.
 - Linked route form and draft repair passed 44 tests and 391 assertions across the same suites and runtime. The Chromium smoke test verified that following inputs update when an output changes or a stage is removed. It also passed the existing workspace and mobile checks after aligning two assertions with the rendered navigation and job list.
 - Local activation verified the three new columns, the receipt check and matching before-and-after checksums for nine operational tables. The separate MariaDB test database rerun passed grouped Fabric Out and measured Fabric In gain on PHP 8.4.9 (2 tests, 17 assertions).
 - Grouped Fabric In passed 37 tests and 391 assertions on PHP 8.4.9 and isolated MariaDB. The feature test received a shirt in meters and a dupatta in pieces on one receipt, checked separate rates and stock, verified rollback on an invalid second line and checked draft, print and retry behavior. Chromium passed the grouped and individual forms on desktop and mobile, including exclusion of unreceived lines. The Vite production build passed with 71 modules.
+# Textile item edit and guarded delete (2026-12-01)
+
+- PHP 8.4 syntax checks passed for the changed Catalog service, controller,
+  models and policy.
+- Focused `CatalogWorkspaceTest` coverage passed: 2 tests / 16 assertions. It
+  verifies editing, deleting an unused item and its specification, blocking a
+  purchase-referenced item, hiding Delete from a view-only user, and rejecting
+  the unauthorized DELETE request.
+- The complete Catalog workspace file produced 9 passes and 5 failures. Four
+  failures are existing navigation/redirect assertion drift unrelated to this
+  change; the fifth was corrected in the new viewer assertion before the focused
+  green rerun.
+# Transaction draft maintenance (2026-12-01)
+
+- Purchasing draft edit/delete HTTP coverage passed: 1 test / 14 assertions.
+- Processing draft delete and preparation-only authorization coverage passed:
+  1 test / 11 assertions.
+- Sales draft delete, idempotency and cancellation coverage passed: 1 test / 7
+  assertions.
+- PHP syntax, route registration and Blade compilation passed. No migration or
+  SQL deployment script applies because the existing document state, lock version
+  and audit model are reused.

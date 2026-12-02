@@ -59,4 +59,9 @@ class Item extends CatalogMaster
 
         return (string) $this->sku;
     }
+
+    protected function allowsDeletion(): bool
+    {
+        return true;
+    }
 }

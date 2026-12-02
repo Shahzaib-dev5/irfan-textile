@@ -88,4 +88,15 @@ class SalesController extends Controller
 
         return back()->with('status', 'Sales action completed.');
     }
+
+    public function destroy(Request $r, Document $document)
+    {
+        Gate::authorize('sales.view', $document);
+        abort_unless($r->user()->hasPermissionTo('sales.documents.manage'), 403);
+        $data = $r->validate(['lock_version' => ['required', 'integer', 'min:0']]);
+        $kind = $this->sales->kind($document);
+        $this->sales->cancel($r->user()->id, $document->id, (int) $data['lock_version'], 'Draft deleted by operator.');
+
+        return to_route('sales.index', ['kind' => $kind])->with('status', 'Draft deleted. Its audit history was retained.');
+    }
 }

@@ -33,8 +33,8 @@
                 </fieldset>
             @endif
             <label>Amount paid (PKR)<input name="amount" type="number" required min="0.0001" step="0.0001" value="{{ old('amount') }}"></label>
-            <label>Receipt / evidence reference<input name="reference" required maxlength="100" value="{{ old('reference') }}"></label>
-            <label class="md:col-span-2">What was paid for?<textarea name="description" required minlength="5" maxlength="500">{{ old('description') }}</textarea></label>
+            <label>Receipt / evidence reference <span class="text-xs text-slate-500">(optional)</span><input name="reference" maxlength="100" value="{{ old('reference') }}"></label>
+            <label class="md:col-span-2">What was paid for? <span class="text-xs text-slate-500">(optional)</span><textarea name="description" maxlength="500">{{ old('description') }}</textarea></label>
         </section>
         <p class="text-sm text-slate-600">The selected expense account is debited. The selected cashbox or bank account is credited.</p>
         <button class="rounded-lg bg-brand px-5 py-3 text-sm text-white">Confirm expense voucher</button>

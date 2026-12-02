@@ -88,4 +88,11 @@ html.dark-mode {
 .dark-mode .hover\:bg-white:hover { background-color: #253247 !important; }
 .dark-mode .divide-line > :not(:last-child) { border-color: #334155 !important; }
 
+/* The Finance menu is right-aligned as a whole, but its first nested Voucher
+   menu must open toward the available right side instead of beyond the viewport. */
+#module-menu-finance > .relative > [x-show="childOpen"] {
+    left: 0 !important;
+    right: auto !important;
+}
+
 @media print { aside, header, footer, nav { display: none !important; } main { padding: 0 !important; } body { background: white !important; } }

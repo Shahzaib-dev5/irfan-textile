@@ -9,6 +9,7 @@ Route::middleware(['auth', 'active.user'])->prefix('catalog')->name('catalog.')-
     Route::get('/collections', [MasterDataController::class, 'collections'])->middleware('permission:catalog.masters.view')->name('collections');
     Route::post('/items/{item}/conversions', [MasterDataController::class, 'saveConversion'])->middleware('permission:catalog.masters.manage')->whereNumber('item')->name('conversions.store');
     Route::put('/items/{item}/conversions/{conversion}', [MasterDataController::class, 'saveConversion'])->middleware('permission:catalog.masters.manage')->whereNumber(['item', 'conversion'])->name('conversions.update');
+    Route::delete('/items/{record}', [MasterDataController::class, 'destroyItem'])->middleware('permission:catalog.masters.manage')->whereNumber('record')->name('items.destroy');
     Route::whereIn('master', ['units', 'categories', 'items', 'designs', 'colors', 'variants'])->group(function (): void {
         Route::get('/{master}', [MasterDataController::class, 'index'])->middleware('permission:catalog.masters.view')->name('index');
         Route::get('/{master}/create', [MasterDataController::class, 'create'])->middleware('permission:catalog.masters.manage')->name('create');

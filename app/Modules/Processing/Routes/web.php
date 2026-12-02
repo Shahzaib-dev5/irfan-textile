@@ -25,6 +25,7 @@ Route::middleware(['auth', 'active.user', 'permission:processing.documents.view'
     Route::get('/documents/create', [C::class, 'form'])->middleware('permission:processing.documents.manage')->name('create');
     Route::post('/documents', [C::class, 'save'])->middleware('permission:processing.documents.manage')->name('store');
     Route::get('/documents/{document}', [C::class, 'show'])->name('show');
+    Route::delete('/documents/{document}', [C::class, 'destroy'])->middleware('permission:processing.documents.manage')->name('destroy');
     Route::get('/documents/{document}/print', TransactionDocumentController::class)->defaults('document_module', 'processing')->defaults('document_format', 'print')->name('print');
     Route::get('/documents/{document}/pdf', TransactionDocumentController::class)->defaults('document_module', 'processing')->defaults('document_format', 'pdf')->name('pdf');
     Route::post('/documents/{document}/{action}', [C::class, 'action'])->whereIn('action', ['post', 'cancel'])->name('action');

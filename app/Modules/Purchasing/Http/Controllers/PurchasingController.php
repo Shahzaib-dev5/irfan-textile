@@ -161,6 +161,15 @@ class PurchasingController extends Controller
         return redirect()->route(PurchasingWorkspace::route($service->kind($document), 'show'), $document)->with('status', 'Purchase action completed.');
     }
 
+    public function destroy(Request $request, PurchasingService $service, Document $document)
+    {
+        $data = $request->validate(['lock_version' => ['required', 'integer', 'min:0']]);
+        $kind = $service->kind($document);
+        $service->cancel($request->user()->id, $document->id, (int) $data['lock_version'], 'Draft deleted by operator.');
+
+        return to_route(PurchasingWorkspace::route($kind, 'index'))->with('status', 'Draft deleted. Its audit history was retained.');
+    }
+
     public function history(Request $request)
     {
         $this->allowed('viewAny');

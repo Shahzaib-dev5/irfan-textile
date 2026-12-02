@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Models\Item;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
@@ -29,6 +30,6 @@ class CatalogPolicy
 
     public function delete(User $user, Model $record): bool
     {
-        return false;
+        return $record instanceof Item && $user->hasPermissionTo('catalog.masters.manage');
     }
 }

@@ -512,3 +512,17 @@ Production/sales/payment implementation or phase advancement occurred.
 - Sequential route errors now identify the mismatched stage and item. Grouped Fabric Out receipts and dispatch stock choices respect each fabric line's independent status.
 - The Processing routes form fills sequential stage inputs from the previous output. Existing drafts show proposed item corrections and can link their inputs before publishing.
 - Fabric In receives selected fabrics from one challan on one warehouse receipt, with measurements, stock lots and charges per line.
+# 2026-12-01
+
+- Added Edit and guarded Delete actions to Textile Items for Catalog managers.
+- Unused standalone items can be deleted with confirmation; referenced or
+  shared-definition items remain protected and must be marked inactive.
+- Item deletion is transactional, removes owned fabric specifications and unit
+  conversions, and writes an audit event. No schema change was required.
+# 2026-12-01 - transaction draft maintenance
+
+- Added permission-gated Delete draft actions to Purchasing, Processing and Sales.
+- Reused locked module cancellation services so linked stock, custody, accounting
+  and party history cannot be orphaned or bypassed.
+- Preserved Purchasing draft editing and the existing Fabric Out/In draft editor.
+- Confirmed documents remain immutable. No database schema change was made.

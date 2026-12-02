@@ -42,6 +42,9 @@ class FinanceTest extends TestCase
         ];
         $expense = app(CompanyExpense::class);
         $document = $expense->confirm($this->admin->id, $input);
+        $this->get(route('finance.show', $document))->assertOk()
+            ->assertSee('New company expense')
+            ->assertSee('<a class="inline-block rounded-lg bg-brand px-4 py-2 text-sm text-white" href="'.route('finance.expenses.create').'">New company expense</a>', false);
         $account = LedgerAccount::where('code', '5300')->firstOrFail();
         $this->assertSame('expense', $account->account_type);
         $this->assertDatabaseHas('journal_lines', ['journal_entry_id' => $document->id, 'ledger_account_id' => $account->id, 'debit' => '500.0000']);
@@ -51,6 +54,12 @@ class FinanceTest extends TestCase
         $this->assertSame($count, JournalLine::count());
         $this->post(route('finance.expenses.store'), array_replace($input, ['idempotency_key' => (string) Str::uuid(), 'new_expense_code' => null, 'new_expense_name' => null, 'expense_account_id' => $account->id]))->assertRedirect();
         $this->assertSame($count + 2, JournalLine::count());
+
+        $optional = array_replace($input, ['idempotency_key' => (string) Str::uuid(), 'new_expense_code' => null, 'new_expense_name' => null, 'expense_account_id' => $account->id]);
+        unset($optional['reference'], $optional['description']);
+        $this->post(route('finance.expenses.store'), $optional)->assertRedirect()->assertSessionHasNoErrors();
+        $autoReference = 'EXP-'.strtoupper(substr(str_replace('-', '', $optional['idempotency_key']), 0, 12));
+        $this->assertDatabaseHas('journal_entries', ['description' => '['.$autoReference.'] Staff refreshments paid from '.$this->bank->name]);
     }
 
     public function test_finance_groups_voucher_links_for_users_with_post_access(): void

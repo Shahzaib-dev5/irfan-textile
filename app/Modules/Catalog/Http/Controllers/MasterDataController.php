@@ -128,6 +128,15 @@ class MasterDataController extends Controller
         return back()->with('status', 'Master record updated.');
     }
 
+    public function destroyItem(int $record, CatalogService $service): RedirectResponse
+    {
+        $item = Item::query()->findOrFail($record);
+        $this->authorize('delete', $item);
+        $service->deleteItem($item);
+
+        return to_route('catalog.index', ['master' => 'items'])->with('status', 'Textile item deleted.');
+    }
+
     public function saveConversion(SaveConversionRequest $request, Item $item, CatalogService $service, ?int $conversion = null): RedirectResponse
     {
         $service->saveConversion($item, $request->validated(), $conversion);

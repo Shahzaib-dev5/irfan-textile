@@ -197,4 +197,39 @@ class CatalogWorkspaceTest extends TestCase
         $this->fixture('unit', $this->get(route('catalog.edit', ['master' => 'units', 'record' => $unit->id]))->assertOk()->assertSee('name="code" value="M"', false));
         $this->fixture('category', $this->get(route('catalog.create', ['master' => 'categories']))->assertOk()->assertSee('category is not a stock item'));
     }
+
+    public function test_manager_can_edit_and_delete_an_unused_textile_item(): void
+    {
+        $item = app(CatalogService::class)->save('items', $this->data());
+        $data = $this->data();
+        $data['sku'] = $item->sku;
+        $data['name'] = 'Edited cotton definition';
+
+        $this->put(route('catalog.update', ['master' => 'items', 'record' => $item->id]), $data)
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('items', ['id' => $item->id, 'name' => 'Edited cotton definition']);
+        $this->get(route('catalog.index', ['master' => 'items']))
+            ->assertOk()->assertSee(route('catalog.edit', ['master' => 'items', 'record' => $item->id]))
+            ->assertSee(route('catalog.items.destroy', $item));
+
+        $this->delete(route('catalog.items.destroy', $item))->assertSessionHasNoErrors()
+            ->assertRedirect(route('catalog.index', ['master' => 'items']));
+        $this->assertDatabaseMissing('items', ['id' => $item->id]);
+        $this->assertDatabaseMissing('fabric_specifications', ['item_id' => $item->id]);
+    }
+
+    public function test_used_textile_item_cannot_be_deleted_and_viewer_has_no_delete_access(): void
+    {
+        $item = app(CatalogService::class)->save('items', $this->data());
+        $this->item = $item;
+        $this->order('100', '10', false);
+
+        $this->delete(route('catalog.items.destroy', $item))->assertSessionHasErrors('item');
+        $this->assertDatabaseHas('items', ['id' => $item->id]);
+
+        $viewer = $this->userWith(['catalog.masters.view']);
+        $this->actingAs($viewer)->get(route('catalog.index', ['master' => 'items']))
+            ->assertOk()->assertDontSee('Delete this unused textile item permanently?');
+        $this->delete(route('catalog.items.destroy', $item))->assertForbidden();
+    }
 }
