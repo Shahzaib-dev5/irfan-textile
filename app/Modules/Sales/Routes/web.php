@@ -12,6 +12,12 @@ Route::middleware(['auth', 'active.user', 'permission:sales.documents.view'])->p
     Route::get('/documents/create', [C::class, 'create'])->middleware('permission:sales.documents.manage')->name('create');
     Route::get('/direct-sale', [DirectSaleController::class, 'create'])->middleware('permission:sales.documents.manage')->name('direct-sale.create');
     Route::post('/direct-sale', [DirectSaleController::class, 'store'])->middleware('permission:sales.documents.manage')->name('direct-sale.store');
+    Route::middleware(['permission:sales.documents.manage', 'permission:sales.documents.confirm', 'permission:accounting.finance.reverse'])
+        ->prefix('direct-sale/{document}')->where(['document' => '[0-9]+'])->name('direct-sale.')->group(function () {
+            Route::get('/edit', [DirectSaleController::class, 'edit'])->name('edit');
+            Route::put('/', [DirectSaleController::class, 'update'])->name('update');
+            Route::delete('/', [DirectSaleController::class, 'destroy'])->name('destroy');
+        });
     Route::post('/direct-sale/items', [DirectSaleController::class, 'quickItem'])->middleware('permission:catalog.masters.manage')->name('direct-sale.items.store');
     Route::post('/documents', [C::class, 'store'])->middleware('permission:sales.documents.manage')->name('store');
     Route::get('/items', [C::class, 'items'])->name('items');

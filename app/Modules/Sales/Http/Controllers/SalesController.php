@@ -24,7 +24,7 @@ class SalesController extends Controller
 
     public function index(Request $r)
     {
-        $f = $r->validate(['kind' => 'nullable|in:order,dispatch,invoice,return,credit', 'status' => 'nullable|in:draft,posted,cancelled', 'q' => 'nullable|string|max:100']);
+        $f = $r->validate(['kind' => 'nullable|in:order,dispatch,invoice,return,credit', 'status' => 'nullable|in:draft,posted,cancelled,reversed', 'q' => 'nullable|string|max:100']);
 
         $records = $this->workspace->documents($f);
         $summaries = app(TransactionListSummary::class)->forDocuments($records);

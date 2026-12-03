@@ -12,8 +12,11 @@ use App\Models\LedgerAccount;
 use App\Models\PartyOpenItem;
 use App\Models\PartyRole;
 use App\Models\PostingAccount;
+use App\Models\Receipt;
+use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceLine;
+use App\Models\SettlementAllocation;
 use App\Modules\Accounting\Services\FinanceService;
 use App\Modules\Accounting\Services\SourceJournal;
 use App\Modules\Core\Services\AuditLogger;
@@ -33,6 +36,69 @@ class DirectSaleService
         private AuditLogger $audit,
     ) {}
 
+    public function linkedReceipt(SalesInvoice $invoice): ?Receipt
+    {
+        $event = AuditEvent::where('document_id', $invoice->document_id)
+            ->where('action', 'stock_neutral_direct_sale_confirmed')->latest('id')->first();
+        $id = $invoice->direct_receipt_document_id ?? $event?->after_json['receipt_document_id'] ?? null;
+
+        return $id ? Receipt::where('party_role_id', $invoice->customer_party_role_id)
+            ->where('description', 'Cash received with direct sale invoice #'.$invoice->document_id)->find($id) : null;
+    }
+
+    public function correct(int $actor, int $id, int $version, string $reason, ?array $replacement = null): ?Document
+    {
+        return DB::transaction(function () use ($actor, $id, $version, $reason, $replacement) {
+            G::company();
+            G::actor($actor, 'sales.documents.manage');
+            G::actor($actor, 'sales.documents.confirm');
+            G::actor($actor, 'accounting.finance.reverse');
+            $source = Document::lockForUpdate()->findOrFail($id);
+            $invoice = SalesInvoice::where('is_direct_sale', true)->findOrFail($id);
+            if ($source->status !== 'posted' || $source->lock_version !== $version) {
+                G::fail('This invoice has already changed. Reload the page.');
+            }
+            if (SalesCreditNote::where('sales_invoice_id', $id)->whereHas('document', fn ($q) => $q->whereIn('status', ['draft', 'posted']))->exists()) {
+                G::fail('Review the credit note linked to this invoice before correcting it.');
+            }
+
+            $receipt = $this->linkedReceipt($invoice);
+            if (! $receipt && $invoice->direct_payment_mode !== 'credit') {
+                G::fail('The original receipt could not be verified. Review this invoice in Finance.');
+            }
+            $receiptDocument = $receipt ? Document::lockForUpdate()->findOrFail($receipt->document_id) : null;
+            if ($receiptDocument && $receiptDocument->status !== 'posted') {
+                G::fail('The original receipt has already changed. Review this invoice in Finance.');
+            }
+            $invoiceItem = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $id))->sole();
+            $receiptItem = $receipt ? PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $receipt->document_id))->sole() : null;
+            $ids = array_filter([$invoiceItem->id, $receiptItem?->id]);
+            $allocations = SettlementAllocation::whereNull('reverses_allocation_id')
+                ->whereNotIn('id', SettlementAllocation::whereNotNull('reverses_allocation_id')->select('reverses_allocation_id'))
+                ->where(fn ($q) => $q->whereIn('debit_open_item_id', $ids)->orWhereIn('credit_open_item_id', $ids))
+                ->lockForUpdate()->get();
+            foreach ($allocations as $allocation) {
+                if ($allocation->debit_open_item_id != $invoiceItem->id || ! $receiptItem || $allocation->credit_open_item_id != $receiptItem->id) {
+                    G::fail('Review separate settlement #'.$allocation->document_id.' in Finance before correcting this invoice.');
+                }
+            }
+
+            $date = $replacement['document_date'] ?? G::businessDate();
+            $description = 'Direct sale correction #'.$id.': '.$reason;
+            if ($receiptDocument) {
+                $this->finance->reverseDirectSaleEntry($actor, $receiptDocument, $date, $description);
+            }
+            $this->finance->reverseDirectSaleEntry($actor, $source, $date, $description);
+            $updated = $replacement ? $this->confirm($actor, $replacement) : null;
+            $this->audit->record('documents', $id, 'direct_sale_corrected', null, [
+                'replacement_document_id' => $updated?->id,
+                'receipt_document_id' => $receipt?->document_id,
+            ], $actor, $id);
+
+            return $updated;
+        }, 3);
+    }
+
     public function confirm(int $actor, array $data): Document
     {
         return DB::transaction(function () use ($actor, $data) {
@@ -48,7 +114,7 @@ class DirectSaleService
                 return $existing;
             }
 
-            $customer = PartyRole::with('party', 'type')->lockForUpdate()->findOrFail($data['customer_party_role_id']);
+            $customer = PartyRole::with('party.addresses', 'type')->lockForUpdate()->findOrFail($data['customer_party_role_id']);
             $profile = CustomerProfile::whereKey($customer->id)->lockForUpdate()->first();
             if (! $customer->is_active || ! $customer->party->is_active || ! $customer->type->is_active || $customer->type->code !== 'customer' || ! $profile) {
                 G::fail('Choose an active shared Customer role and profile.', 'customer_party_role_id');
@@ -91,8 +157,17 @@ class DirectSaleService
                 unset($row);
                 $total = bcsub($total, $overallDiscount, 4);
             }
-            if ($data['payment_mode'] === 'credit') {
-                $this->sales->assertDirectCredit($customer, $total);
+            $paidAmount = match ($data['payment_mode']) {
+                'cash' => $total,
+                'partial' => D::round(D::input((string) $data['paid_amount'], 4)),
+                default => '0.0000',
+            };
+            if ($data['payment_mode'] === 'partial' && bccomp($paidAmount, $total, 4) >= 0) {
+                G::fail('Partial payment must be less than the net invoice total. Choose Paid cash now for a full payment.', 'paid_amount');
+            }
+            $creditAmount = bcsub($total, $paidAmount, 4);
+            if (bccomp($creditAmount, '0', 4) > 0) {
+                $this->sales->assertDirectCredit($customer, $creditAmount);
             }
 
             $doc = Document::create([
@@ -105,7 +180,7 @@ class DirectSaleService
                 'document_id' => $doc->id, 'customer_party_role_id' => $customer->id,
                 'is_direct_sale' => true, 'direct_payment_mode' => $data['payment_mode'],
                 'due_on' => $data['document_date'], 'payment_term_id' => $profile->payment_term_id,
-                'billing_address_snapshot' => $customer->party->legal_name,
+                'billing_address_snapshot' => $this->billingAddress($customer),
                 'customer_reference' => $data['customer_reference'] ?? null,
                 'net_amount' => $total, 'tax_amount' => 0, 'rounding_amount' => 0,
                 'gross_amount' => $total, 'notes' => $data['notes'] ?? null,
@@ -125,20 +200,21 @@ class DirectSaleService
             $this->journals->post($doc, [$receivable => $total, $this->account('sales_revenue') => D::negative($total, 4)], 'operational', $customer->party_id, $customer->id, $data['document_date']);
             $this->documents->finish($doc, $actor, $data['idempotency_key'], $hash);
 
-            if ($data['payment_mode'] === 'cash') {
+            if (bccomp($paidAmount, '0', 4) > 0) {
                 $openItem = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $doc->id)->where('ledger_account_id', $receivable))->firstOrFail();
                 $receipt = $this->finance->confirmSaleReceipt($actor, [
                     'document_date' => $data['document_date'], 'idempotency_key' => (string) Str::uuid(),
                     'description' => 'Cash received with direct sale invoice #'.$doc->id,
                     'reference' => $data['customer_reference'] ?? null, 'party_role_id' => $customer->id,
                     'bank_account_id' => $data['bank_account_id'], 'settlement_account_id' => $receivable,
-                    'amount' => $total, 'apply_to_open_item_id' => $openItem->id,
-                    'apply_amount' => $total,
+                    'amount' => $paidAmount, 'apply_to_open_item_id' => $openItem->id,
+                    'apply_amount' => $paidAmount,
                 ]);
             }
 
             $this->audit->record('documents', $doc->id, 'stock_neutral_direct_sale_confirmed', null, [
                 'payment_mode' => $data['payment_mode'], 'amount' => $total,
+                'paid_amount' => $paidAmount, 'remaining_amount' => $creditAmount,
                 'stock_effect' => 'none', 'receipt_document_id' => $receipt->id ?? null,
             ], $actor, $doc->id);
 
@@ -157,6 +233,25 @@ class DirectSaleService
         }
 
         return $account->id;
+    }
+
+    private function billingAddress(PartyRole $customer): string
+    {
+        $active = $customer->party->addresses->where('is_active', true);
+        $address = $active->firstWhere('address_type', 'billing')
+            ?? $active->firstWhere('address_type', 'business')
+            ?? $active->first();
+        if (! $address) {
+            return 'Address not recorded';
+        }
+
+        if ($address->label === 'Main address') {
+            return collect([$address->address_line_1, $address->address_line_2])
+                ->filter(fn ($value) => filled($value))->implode(', ');
+        }
+
+        return collect([$address->address_line_1, $address->address_line_2, $address->city, $address->province, $address->postal_code, $address->country_code])
+            ->filter(fn ($value) => filled($value))->implode(', ');
     }
 
     private function discount(string $base, ?string $type, mixed $value, string $field): string

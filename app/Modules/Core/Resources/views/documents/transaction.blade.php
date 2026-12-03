@@ -88,7 +88,8 @@
                 <div class="company">
                     <p class="company-name">{{ $company?->legal_name ?? 'Company name' }}</p>
                     @if($company?->address_text)<p class="company-details company-address">{{ $company->address_text }}</p>@endif
-                    <p class="company-details">{{ collect([$company?->phone, $company?->email])->filter()->implode(' · ') }}</p>
+                    @forelse($companyContacts ?? [] as $contact)<p class="company-details"><strong>{{ $contact['name'] }}:</strong> {{ $contact['number'] }}</p>@empty @if($company?->phone)<p class="company-details">{{ $company->phone }}</p>@endif @endforelse
+                    @if($company?->email)<p class="company-details">{{ $company->email }}</p>@endif
                 </div>
             </td>
             <td class="document-chip">

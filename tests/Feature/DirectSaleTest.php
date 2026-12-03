@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\BankAccount;
+use App\Models\Company;
+use App\Models\CompanySetting;
 use App\Models\Document;
 use App\Models\LedgerAccount;
 use App\Models\PartyOpenItem;
@@ -36,11 +38,37 @@ class DirectSaleTest extends TestCase
         return [
             'document_date' => $this->date, 'idempotency_key' => (string) Str::uuid(),
             'customer_party_role_id' => $this->customer->id, 'payment_mode' => $mode,
-            'bank_account_id' => $mode === 'cash' ? $this->cash->id : null,
+            'bank_account_id' => in_array($mode, ['cash', 'partial'], true) ? $this->cash->id : null,
+            'paid_amount' => $mode === 'partial' ? '500' : null,
             'customer_reference' => 'COUNTER-001', 'notes' => 'Direct counter sale',
             'overall_discount_type' => 'percent', 'overall_discount_value' => '',
             'lines' => [['item_id' => $this->variant->item_id, 'quantity' => 2, 'unit_price' => '750', 'discount_type' => 'percent', 'discount_value' => '']],
         ];
+    }
+
+    public function test_edit_and_delete_correct_the_linked_cash_and_receivable(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse($this->date.' 12:00:00', 'Asia/Karachi'));
+        $this->actingAs($this->admin)->post(route('sales.direct-sale.store'), $this->data('partial'))->assertRedirect();
+        $old = SalesInvoice::firstOrFail();
+        $this->get(route('sales.show', $old->document_id))->assertOk()->assertSee('Edit invoice')->assertSee('Delete invoice');
+        $this->get(route('sales.direct-sale.edit', $old->document_id))->assertOk()->assertSee('Save changes');
+        $this->put(route('sales.direct-sale.update', $old->document_id), array_replace($this->data('partial'), [
+            'lock_version' => $old->document->lock_version, 'paid_amount' => '300',
+        ]))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame('reversed', $old->document->fresh()->status);
+        $new = SalesInvoice::latest('document_id')->firstOrFail();
+        $open = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $new->document_id))->sole();
+        $this->assertSame('1200.0000', app(FinanceService::class)->outstanding($open->id));
+        $cash = \App\Models\JournalLine::where('ledger_account_id', $this->cash->ledger_account_id);
+        $this->assertEquals(300, (clone $cash)->selectRaw('SUM(debit-credit) AS net')->value('net'));
+
+        $this->delete(route('sales.direct-sale.destroy', $new->document_id), [
+            'lock_version' => $new->document->lock_version,
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertEquals(0, $cash->selectRaw('SUM(debit-credit) AS net')->value('net'));
+        $this->assertSame('0.0000', app(FinanceService::class)->outstanding($open->id));
+        $this->get(route('sales.history', $this->customer))->assertOk()->assertViewHas('customerLedger', fn ($ledger) => $ledger->isEmpty());
     }
 
     public function test_credit_direct_sale_posts_invoice_and_customer_ledger_without_stock_effect(): void
@@ -87,21 +115,57 @@ class DirectSaleTest extends TestCase
         $receiptCount = Receipt::count();
         $this->post(route('sales.direct-sale.store'), $data)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame($receiptCount, Receipt::count());
-        $this->get(route('sales.document', [$doc, 'print']))->assertOk()->assertSee('PAID')->assertSee('Cash receipt was recorded');
+        $this->get(route('sales.document', [$doc, 'print']))->assertOk()->assertSee('PAID')->assertSee('Cash receipt of PKR 1500.0000')->assertSee('Balance remaining')->assertSee('PKR 0.0000');
+    }
+
+    public function test_partially_paid_direct_sale_receives_cash_and_leaves_only_the_balance_on_credit(): void
+    {
+        $before = StockMovement::count();
+        $this->customer->party->addresses()->create(['label' => 'Main address', 'address_type' => 'business', 'address_line_1' => 'Lahore', 'city' => 'Karachi', 'country_code' => 'PK', 'is_active' => true]);
+        Company::findOrFail(1)->update(['email' => 'sales@ibfashion.test']);
+        CompanySetting::updateOrCreate(['setting_key' => 'company.invoice_contacts'], ['value_json' => ['contacts' => [['name' => 'Hasan', 'number' => '0300-1111111'], ['name' => 'Accounts', 'number' => '0300-2222222']]], 'updated_by' => $this->admin->id]);
+        $data = $this->data('partial');
+        $this->post(route('sales.direct-sale.store'), $data)->assertRedirect()->assertSessionHasNoErrors();
+        $doc = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
+        $invoice = SalesInvoice::findOrFail($doc->id);
+        $open = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $doc->id))->firstOrFail();
+        $receipt = Receipt::where('party_role_id', $this->customer->id)->where('gross_amount', '500.0000')->sole();
+
+        $this->assertSame('partial', $invoice->direct_payment_mode);
+        $this->assertNull($invoice->direct_receipt_document_id);
+        $this->assertSame('1000.0000', app(FinanceService::class)->outstanding($open->id));
+        $this->assertDatabaseHas('settlement_allocations', ['amount' => '500.0000']);
+        $this->assertSame($before, StockMovement::count());
+        $this->get(route('sales.document', [$doc, 'print']))->assertOk()
+            ->assertSee('PARTIALLY PAID')->assertSee('Amount paid')->assertSee('PKR 500.0000')
+            ->assertSee('Balance remaining')->assertSee('PKR 1000.0000')
+            ->assertSee('Lahore')->assertDontSee('Lahore, Karachi, PK')
+            ->assertSee('<strong>Hasan:</strong> 0300-1111111', false)
+            ->assertSee('<strong>Accounts:</strong> 0300-2222222', false)
+            ->assertSee('sales@ibfashion.test')->assertDontSee('Stock effect');
+
+        $invalid = $this->data('partial');
+        $invalid['paid_amount'] = '1500';
+        $this->post(route('sales.direct-sale.store'), $invalid)->assertSessionHasErrors('paid_amount');
     }
 
     public function test_direct_sale_screen_contains_inline_finished_item_and_payment_controls(): void
     {
         $this->get(route('sales.direct-sale.create'))->assertOk()
             ->assertSee('Direct sale')->assertSee('Add new finished item')
-            ->assertSee('Paid cash now')->assertSee('On credit')
+            ->assertSee('Paid cash now')->assertSee('Partially paid')->assertSee('On credit')
+            ->assertSee('Amount paid now (PKR)')->assertSee('Remaining PKR')
             ->assertSee('do not issue, reduce, reserve, or create stock')
             ->assertSee('aria-controls="module-menu-sales"', false)
             ->assertSee('id="module-menu-sales"', false)
             ->assertSee('Fabric Out/In')->assertSee('Reports &amp; payables', false)
             ->assertSee('x-data="{childOpen:false}"', false)
             ->assertSee('id="module-menu-finance"', false)
-            ->assertSee('absolute right-0 z-50 mt-1 flex w-max max-w-[calc(100vw-2rem)]', false)
+            ->assertSee('positionMenu()', false)
+            ->assertSee('x-ref="menu" :style="menuStyle"', false)
+            ->assertDontSee('absolute right-0 z-50 mt-1 flex w-max', false)
+            ->assertSee('class="fixed z-50 flex w-max', false)
+            ->assertSee('if(open){open=false}else{positionMenu();open=true}', false)
             ->assertSee('href="'.route('sales.direct-sale.create').'"', false);
     }
 

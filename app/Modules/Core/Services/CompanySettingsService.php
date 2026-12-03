@@ -37,6 +37,18 @@ class CompanySettingsService
                     $this->audit->record('company_settings', 'company.logo', 'change', $old, ['path' => $storedPath]);
                 }
 
+                if (array_key_exists('invoice_contacts', $data)) {
+                    $contacts = collect($data['invoice_contacts'] ?? [])->map(fn (array $contact) => [
+                        'name' => trim((string) ($contact['name'] ?? '')),
+                        'number' => trim((string) ($contact['number'] ?? '')),
+                    ])->filter(fn (array $contact) => $contact['name'] !== '' && $contact['number'] !== '')->values()->all();
+                    $setting = CompanySetting::query()->where('setting_key', 'company.invoice_contacts')->first();
+                    $old = $setting?->value_json;
+                    $value = ['contacts' => $contacts];
+                    CompanySetting::query()->updateOrCreate(['setting_key' => 'company.invoice_contacts'], ['value_json' => $value, 'updated_by' => $actor->id]);
+                    $this->audit->record('company_settings', 'company.invoice_contacts', 'change', $old, $value);
+                }
+
                 return $company->fresh();
             });
         } catch (\Throwable $exception) {

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Core\Services;
 
+use App\Models\CompanySetting;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Illuminate\Support\Str;
@@ -11,6 +12,7 @@ class TransactionDocumentRenderer
     public function render(array $data, bool $printable)
     {
         $document = $data['document'];
+        $data['companyContacts'] = CompanySetting::query()->where('setting_key', 'company.invoice_contacts')->first()?->value_json['contacts'] ?? [];
         $data['printable'] = $printable;
         if ($data['printable']) {
             return response()->view('module.core::documents.transaction', $data)->header('Cache-Control', 'private, no-store');

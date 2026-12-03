@@ -35,7 +35,7 @@ class SalesWorkspace
 
     public function documents(array $f): mixed
     {
-        return Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'sales')->when($f['kind'] ?? null, fn ($q, $k) => $q->where('code', SalesService::TYPES[$k] ?? '')))->when($f['q'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$v.'%')->orWhere('id', $v)))->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v))->latest('id')->paginate(20)->withQueryString();
+        return Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'sales')->when($f['kind'] ?? null, fn ($q, $k) => $q->where('code', SalesService::TYPES[$k] ?? '')))->when($f['q'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$v.'%')->orWhere('id', $v)))->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v), fn ($q) => $q->where('status', '!=', 'reversed'))->latest('id')->paginate(20)->withQueryString();
     }
 
     public function form(string $kind, ?int $customer, ?int $invoice, bool $directDispatch = false): array
@@ -104,7 +104,11 @@ class SalesWorkspace
             ->whereHas('account', fn ($q) => $q->where('control_type', 'party_receivable'))
             ->whereHas('document', fn ($q) => $q->whereIn('status', ['posted', 'reversed']));
         $balance = (clone $ledgerQuery)->selectRaw('COALESCE(SUM(debit-credit),0) as balance')->value('balance');
-        $ledger = $ledgerQuery->orderBy('journal_entry_id')->orderBy('line_no')->paginate(50, ['*'], 'ledger_page')->withQueryString();
+        $ledger = $ledgerQuery->whereHas('document', fn ($q) => $q->whereNotIn('id', Document::query()
+            ->select('reversal_of_document_id')->whereNotNull('reversal_of_document_id')
+            ->where('reason', 'like', 'Direct sale correction #%'))->where(fn ($q) =>
+                $q->whereNull('reversal_of_document_id')->orWhereNull('reason')->orWhere('reason', 'not like', 'Direct sale correction #%')))
+            ->orderBy('journal_entry_id')->orderBy('line_no')->paginate(50, ['*'], 'ledger_page')->withQueryString();
         $deliveries = SalesDispatchLine::with('document', 'position.lot.item.baseUnit', 'position.location.warehouse')
             ->whereHas('dispatch', fn ($q) => $q->where('customer_party_role_id', $customer->id))
             ->whereHas('document', fn ($q) => $q->where('status', 'posted'))->latest('id')->paginate(25, ['*'], 'deliveries_page')->withQueryString();

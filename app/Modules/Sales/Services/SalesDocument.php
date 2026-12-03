@@ -77,9 +77,9 @@ class SalesDocument
             $meta['Due date'] = $h->due_on->format('d M Y');
             if ($h->is_direct_sale) {
                 $open = \App\Models\PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $document->id))->first();
-                $paid = $open && bccomp(app(\App\Modules\Accounting\Services\FinanceService::class)->outstanding($open->id), '0', 4) === 0;
-                $meta['Payment status'] = $paid ? 'PAID' : 'CREDIT / OUTSTANDING';
-                $meta['Stock effect'] = 'None (direct commercial sale)';
+                $outstanding = $open ? app(\App\Modules\Accounting\Services\FinanceService::class)->outstanding($open->id) : $total;
+                $paidAmount = bcsub($total, $outstanding, 4);
+                $meta['Payment status'] = bccomp($outstanding, '0', 4) === 0 ? 'PAID' : (bccomp($paidAmount, '0', 4) > 0 ? 'PARTIALLY PAID' : 'CREDIT / OUTSTANDING');
             }
         }
         if ($h->payment_term_id) {
@@ -95,11 +95,19 @@ class SalesDocument
             $columns = ['Item', 'Quantity', 'Unit', 'PKR / unit', 'Discount PKR', 'Net PKR'];
         }
 
-        $paymentNote = $kind === 'invoice' && $h->is_direct_sale && $h->direct_payment_mode === 'cash'
-            ? 'Cash receipt was recorded and applied with this sale.'
-            : 'Payments are recorded in Accounting & finance.';
+        $paymentNote = 'Payments are recorded in Accounting & finance.';
+        $summaryTotals = null;
+        if ($kind === 'invoice' && $h->is_direct_sale) {
+            $open ??= \App\Models\PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $document->id))->first();
+            $outstanding ??= $open ? app(\App\Modules\Accounting\Services\FinanceService::class)->outstanding($open->id) : $total;
+            $paidAmount ??= bcsub($total, $outstanding, 4);
+            $paymentNote = bccomp($paidAmount, '0', 4) > 0
+                ? 'Cash receipt of PKR '.$paidAmount.' was recorded and applied; PKR '.$outstanding.' remains due.'
+                : 'No payment has been applied; PKR '.$outstanding.' remains due.';
+            $summaryTotals = ['Gross total' => $grossTotal, 'Total discount' => $discountTotal, 'Net invoice total' => $total, 'Amount paid' => $paidAmount, 'Balance remaining' => $outstanding];
+        }
 
-        return ['document' => $document, 'module' => 'sales', 'kind' => $kind, 'company' => Company::find(1), 'logo' => app(TransactionDocument::class)->logo(), 'title' => $kind === 'invoice' && $h->is_direct_sale ? 'Sale Invoice' : $document->type->name, 'meta' => $meta, 'columns' => $columns, 'rows' => $rows, 'total' => $kind === 'return' ? null : $total, 'notes' => trim(($h->notes ?? $h->reason ?? '').' | '.$paymentNote.' Tax calculation is not enabled. Physical returns require a separate commercial credit.', ' |'), 'directSaleInvoice' => $kind === 'invoice' && $h->is_direct_sale, 'summaryTotals' => $kind === 'invoice' && $h->is_direct_sale ? ['Gross total' => $grossTotal, 'Total discount' => $discountTotal, 'Net invoice total' => $total] : null];
+        return ['document' => $document, 'module' => 'sales', 'kind' => $kind, 'company' => Company::find(1), 'logo' => app(TransactionDocument::class)->logo(), 'title' => $kind === 'invoice' && $h->is_direct_sale ? 'Sale Invoice' : $document->type->name, 'meta' => $meta, 'columns' => $columns, 'rows' => $rows, 'total' => $kind === 'return' ? null : $total, 'notes' => trim(($h->notes ?? $h->reason ?? '').' | '.$paymentNote.' Tax calculation is not enabled. Physical returns require a separate commercial credit.', ' |'), 'directSaleInvoice' => $kind === 'invoice' && $h->is_direct_sale, 'summaryTotals' => $summaryTotals];
     }
 
     private function decimal(string $value, bool $price = false): string

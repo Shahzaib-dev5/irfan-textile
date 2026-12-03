@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AccessRole;
 use App\Models\AuditEvent;
 use App\Models\Company;
+use App\Models\CompanySetting;
 use App\Models\Permission;
 use App\Models\User;
 use App\Modules\Accounting\Services\FinancialCalendarService;
@@ -64,10 +65,12 @@ class PhaseThreeIdentityAndSetupTest extends TestCase
             'legal_name' => 'Irfan Textile Works', 'trading_name' => 'Irfan Textile',
             'ntn' => '1234567-8', 'address_text' => 'Karachi, Pakistan', 'phone' => '+92 21 1234567',
             'email' => 'office@example.test', 'timezone' => 'Asia/Karachi', 'fiscal_year_start_month' => 7,
+            'invoice_contacts' => [['name' => 'Hasan', 'number' => '0300-1111111'], ['name' => 'Accounts', 'number' => '0300-2222222']],
         ])->assertRedirect()->assertSessionHas('status');
 
         $this->assertDatabaseHas('companies', ['id' => 1, 'legal_name' => 'Irfan Textile Works', 'functional_currency' => 'PKR']);
         $this->assertDatabaseHas('currencies', ['code' => 'PKR', 'name' => 'Pakistani Rupee']);
+        $this->assertSame([['name' => 'Hasan', 'number' => '0300-1111111'], ['name' => 'Accounts', 'number' => '0300-2222222']], CompanySetting::where('setting_key', 'company.invoice_contacts')->firstOrFail()->value_json['contacts']);
         $event = $this->assertDatabaseHas('audit_events', ['entity_table' => 'companies', 'entity_key' => '1', 'action' => 'create']);
         $this->assertSame(1, Company::query()->count());
     }

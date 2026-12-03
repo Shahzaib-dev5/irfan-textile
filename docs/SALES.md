@@ -1,5 +1,24 @@
 # Phase 11 - Wholesale Sales and Customers
 
+## Direct Sale invoice contact/address follow-up (2026-12-03)
+
+Shared transaction PDFs use the two optional labelled contacts maintained in
+Company Settings and put business email on the following line. Direct Sale
+invoices snapshot the customer's active Billing address first, then Business,
+then any active address. Legal name is never used as an address fallback, and
+the internal stock-effect explanation is omitted from the customer invoice.
+Posting remains stock-neutral and no schema change is required.
+
+## Direct Sale partial payment follow-up (2026-12-02)
+
+Direct Sale offers Paid cash now, Partially paid and On credit. Partial payment
+creates the full immutable invoice plus an atomic Finance receipt/allocation for
+the amount received; the customer open item retains only the remainder. The PDF
+shows net total, amount paid and remaining balance. This reuses existing Finance
+ledgers and adds no editable customer balance or stock effect. Migration
+`2026_12_02_000001_allow_partial_direct_sale_payments` extends only the existing
+payment-mode enum; the matching phpMyAdmin script is in `database/sql`.
+
 ## Inline customer creation from Sale orders
 
 The Sale order customer picker includes **Add customer** for users with
@@ -307,3 +326,8 @@ feat(sales): add wholesale orders dispatch invoicing returns and credit controls
 - [ ] Target MySQL 8.4 and operator/accountant commercial acceptance.
 
 Stop after Phase 11.
+## Correcting a confirmed Direct Sale
+
+Use Edit invoice or Delete invoice on the invoice detail page with sales manage, sales confirm and Finance reversal permissions. Corrections reverse the source invoice and its linked receipt and settlement. Edit posts a replacement with a new invoice number in the same transaction. The original is available through the Reversed status filter, and the General Ledger preserves the original and reversal postings. The client ledger's normal view omits those offsetting entries.
+
+Corrections require an open accounting date. Review unrelated settlements or reconciled receipts in Finance first. This workflow corrects recorded transactions and does not move money or stock.

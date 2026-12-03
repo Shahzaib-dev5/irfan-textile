@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-12-03 - Transaction PDF contacts and customer address
+
+- Added two optional labelled invoice contacts to Company Settings using the
+  existing audited `company_settings` JSON store; transaction PDFs show each
+  name/number below the company address and the business email on its own line.
+- Direct Sale now snapshots the customer's active Billing address, then Business
+  address, then any active address; it no longer substitutes the legal name.
+- Simplified Party `Main address` records print only the operator-entered address
+  lines; the previous hidden `Karachi, PK` placeholder no longer leaks onto PDFs.
+- Removed the internal `Stock effect` field from Direct Sale invoices while
+  preserving the stock-neutral posting rule and audit history.
+
+## 2026-12-02 - Partially paid Direct Sale
+
+- Added **Partially paid** beside Paid cash now and On credit on Direct Sale.
+- A partial confirmation atomically posts the full invoice, records and applies
+  the entered cash receipt, and leaves only the remainder in the customer ledger.
+- Direct Sale invoices now print net invoice total, amount paid, balance
+  remaining and PAID / PARTIALLY PAID / CREDIT status from immutable open items
+  and settlements.
+- Expanded `sales_invoices.direct_payment_mode` to allow `partial`; no editable
+  paid/outstanding balance column was added.
+
+## 2026-12-02 - Permission-aware navbar dropdown positioning
+
+- Fixed module dropdowns being clipped off the left or right side of the
+  viewport when a restricted role sees fewer top-level modules.
+- Module menus are removed from document layout with fixed positioning. Their
+  initial trigger position is set before opening, then their rendered width is
+  clamped within a 16px viewport margin. This prevents both first-click jumping
+  and horizontal page overflow.
+
 ## 2026-12-01 - Direct-sale discounts and invoice PDF
 
 - Added percentage/PKR item discounts and an optional overall percentage/PKR

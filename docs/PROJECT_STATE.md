@@ -1,5 +1,40 @@
 # Project state and phase completion reports
 
+## Transaction PDF contact and address follow-up (2026-12-03)
+
+Company Settings stores up to two labelled invoice contact numbers in the
+existing audited JSON settings table. Shared transaction PDF headers print those
+contacts below the company address and print email on a separate line. Direct
+Sale snapshots the actual active customer address using Billing, Business and
+any-active priority, prints `Address not recorded` when none exists, and omits
+the internal Stock effect metadata. Simplified Main address records omit legacy
+backend-only `Karachi, PK` placeholders. No schema, stock or accounting change was
+introduced.
+
+## Partially paid Direct Sale (2026-12-02)
+
+Direct Sale supports paid cash, partially paid and full-credit confirmation. A
+partial sale posts the full customer invoice and an atomic Finance cash receipt
+and settlement for the entered amount; only the unpaid remainder stays open in
+the customer ledger. The invoice renders total, paid and remaining amounts from
+the existing immutable open-item/allocation history. The additive migration only
+extends the direct-payment-mode enum; receipt linkage remains in the existing
+settlement and audit history. It adds no independent customer balance and makes
+no stock movement.
+
+The forward migration is applied to the local `irfan_textile` database in batch
+22. The failed pre-migration request rolled back completely; no orphan document,
+invoice, receipt, settlement, journal or stock row was retained.
+
+## Permission-aware navbar dropdown positioning (2026-12-02)
+
+The shared module navbar removes each permission-filtered dropdown from page
+layout, positions it below its actual trigger before opening, then clamps it
+inside the viewport. Restricted
+roles no longer lose the first or last submenu actions when hidden modules move
+Sales, Finance or another visible module to a different horizontal position. No
+permission, route, schema or business workflow changed.
+
 ## Direct-sale discounts and invoice presentation (2026-12-01)
 
 Direct Sale now accepts a percentage or PKR discount on every item and an

@@ -18,7 +18,11 @@ class CompanyController extends Controller
     {
         $this->authorize('viewAny', Company::class);
 
-        return view('module.core::company.edit', ['company' => Company::query()->find(1), 'logo' => CompanySetting::query()->where('setting_key', 'company.logo')->first()?->value_json]);
+        return view('module.core::company.edit', [
+            'company' => Company::query()->find(1),
+            'logo' => CompanySetting::query()->where('setting_key', 'company.logo')->first()?->value_json,
+            'invoiceContacts' => CompanySetting::query()->where('setting_key', 'company.invoice_contacts')->first()?->value_json['contacts'] ?? [],
+        ]);
     }
 
     public function update(UpdateCompanyRequest $request, CompanySettingsService $service): RedirectResponse

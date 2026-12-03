@@ -1,16 +1,19 @@
 # Phase 12 — Accounting and finance
 
-## Direct-sale cash and credit
+## Direct-sale cash, partial payment and credit
 
 The Sales Direct Sale screen is stock-neutral. It always posts an invoice debit
 to customer receivables and a credit to sales revenue, producing the normal
 immutable customer open item. For **Paid cash now**, the same atomic operation
 also posts a Finance cash receipt (debit cash, credit customer receivables) and
-settles it against that invoice. For **On credit**, no cash is invented; the
+settles it against that invoice. For **Partially paid**, the entered amount uses
+the same receipt and settlement path while only the remaining invoice balance
+stays open in the customer ledger. For **On credit**, no cash is invented; the
 operator later uses Finance -> Cash receipt voucher and applies the receipt to the
 invoice. Direct-sale invoice lines never create stock movements, FIFO allocations,
 COGS or warehouse changes. Reversing a receipt reopens the invoice balance in the
-ledger; no editable customer balance exists.
+ledger; no editable customer balance exists. Printable invoices derive total,
+paid and remaining amounts from the open item and settlement history.
 
 Matched Supplier Bill and Vendor Bill confirmation can record invoice rates that
 differ from the goods or processing receipt. The bill clears the matched accrual,

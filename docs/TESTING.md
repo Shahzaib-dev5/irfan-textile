@@ -1,5 +1,27 @@
 # Testing and validation
 
+## Transaction PDF contacts and customer address (2026-12-03)
+
+- Company Settings persistence passed: 1 test / 7 assertions, including both
+  labelled contacts in the audited JSON setting.
+- `DirectSaleTest` passed 5 tests / 88 assertions, including both contact labels,
+  email on the PDF, clean Main address snapshot without legacy `Karachi, PK`,
+  and absence of Stock effect.
+- PHP syntax, Blade compilation, `git diff --check` and the 71-module Vite
+  production build passed. No database migration or SQL deployment is required.
+
+## Partially paid Direct Sale (2026-12-02)
+
+`DirectSaleTest` covers the third payment option, atomic PKR 500 receipt and
+allocation on a PKR 1,500 invoice, PKR 1,000 authoritative outstanding balance,
+immutable settlement/audit linkage, no stock effect, invalid full-as-partial rejection and invoice
+PAID / PARTIALLY PAID totals. Migration, request, service and PDF syntax plus the
+focused test and production asset build are required before activation. The
+focused PHP 8.4 run passed 5 tests / 83 assertions; the Vite production build
+passed with 71 modules. Local activation verified enum
+`ENUM('cash','partial','credit')`, the replacement CHECK, migration batch 22 and
+zero retained document rows from the failed pre-migration request.
+
 ## Direct-sale discounts and invoice presentation (2026-12-01)
 
 `DirectSaleTest` covers percentage item discount plus PKR overall discount,
@@ -1131,3 +1153,11 @@ had passed with 71 modules.
 - PHP syntax, route registration and Blade compilation passed. No migration or
   SQL deployment script applies because the existing document state, lock version
   and audit model are reused.
+
+# Permission-aware navbar dropdown positioning (2026-12-02)
+
+- PHP syntax passed for the shared module-tabs Blade component.
+- Direct Sale feature coverage now asserts the viewport positioning hooks and
+  fixed layout-independent anchor, synchronous pre-open positioning, and guards
+  against restoring the hard-coded Sales/Finance `right-0` menu class.
+- `git diff --check` passed with line-ending warnings only.

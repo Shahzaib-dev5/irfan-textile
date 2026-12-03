@@ -1,6 +1,20 @@
 @extends('module.core::layouts.app')
 @section('title',$document->number ?? 'Sales draft #'.$document->id)
 @section('content')
+@if($kind === 'invoice' && $header->is_direct_sale && $document->status === 'posted'
+    && auth()->user()->hasPermissionTo('sales.documents.manage')
+    && auth()->user()->hasPermissionTo('sales.documents.confirm')
+    && auth()->user()->hasPermissionTo('accounting.finance.reverse'))
+<div class="mb-4 flex flex-wrap justify-end gap-3 print:hidden">
+    <a href="{{ route('sales.direct-sale.edit', $document) }}" class="rounded-lg border border-line px-4 py-2 text-sm">Edit invoice</a>
+    <form method="post" action="{{ route('sales.direct-sale.destroy', $document) }}" onsubmit="return confirm('Delete this invoice and reverse its linked payment in the ledger?')">
+        @csrf
+        @method('DELETE')
+        <input type="hidden" name="lock_version" value="{{ $document->lock_version }}">
+        <button class="rounded-lg border border-rose-200 px-4 py-2 text-sm text-rose-700">Delete invoice</button>
+    </form>
+</div>
+@endif
 @if($document->status==='draft' && auth()->user()->hasPermissionTo('sales.documents.manage'))
 <form method="POST" action="{{ route('sales.destroy',$document) }}" class="mb-4 flex justify-end print:hidden" onsubmit="return confirm('Delete this sales draft? Confirmed sales history cannot be deleted.')">@csrf @method('DELETE')<input type="hidden" name="lock_version" value="{{ $document->lock_version }}"><button class="rounded-lg border border-rose-200 px-4 py-2 text-sm text-rose-700">Delete draft</button></form>
 @endif

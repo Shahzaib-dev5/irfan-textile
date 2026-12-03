@@ -291,10 +291,22 @@ class FinanceService
         }
     }
 
-    private function reverse(int $actor, Document $doc, array $data): void
+    public function reverseDirectSaleEntry(int $actor, Document $source, string $date, string $reason): Document
+    {
+        $data = ['kind' => 'reversal', 'document_date' => $date, 'description' => $reason,
+            'source_document_id' => $source->id, 'idempotency_key' => (string) Str::uuid()];
+
+        return $this->execute($actor, $data, fn (Document $doc) => $this->reverse($actor, $doc, $data, true), 'accounting.finance.reverse');
+    }
+
+    private function reverse(int $actor, Document $doc, array $data, bool $directSale = false): void
     {
         $original = Document::with('type', 'journal.lines')->lockForUpdate()->findOrFail($data['source_document_id']);
-        if ($original->status !== 'posted' || $original->type->module_code !== 'accounting' || $original->reversal_of_document_id || ! in_array($original->type->code, ['finance_journal', 'finance_cash_journal', 'finance_opening', 'finance_payment', 'finance_receipt', 'finance_settlement', 'finance_supplier_credit', 'finance_direct_vendor_bill'])) {
+        $allowed = $directSale
+            ? ($original->type->code === 'finance_receipt' || ($original->type->module_code === 'sales'
+                && \App\Models\SalesInvoice::whereKey($original->id)->where('is_direct_sale', true)->exists()))
+            : ($original->type->module_code === 'accounting' && in_array($original->type->code, ['finance_journal', 'finance_cash_journal', 'finance_opening', 'finance_payment', 'finance_receipt', 'finance_settlement', 'finance_supplier_credit', 'finance_direct_vendor_bill']));
+        if ($original->status !== 'posted' || $original->reversal_of_document_id || ! $allowed) {
             G::fail('Reverse a posted finance voucher once. Operational stock/sales corrections use their source workflows.');
         }
         if ($original->type->code === 'finance_settlement' && SettlementBatch::findOrFail($original->id)->settlement_kind !== 'apply') {

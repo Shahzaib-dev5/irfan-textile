@@ -197,7 +197,7 @@ class PartyManagementController extends Controller
             $addressRow = $address === '' ? [] : [[
                 'id' => $party?->addresses()->where('is_active', true)->value('id'),
                 'label' => 'Main address', 'address_type' => 'business', 'address_line_1' => $address,
-                'city' => 'Karachi', 'country_code' => 'PK',
+                'city' => 'Not specified', 'country_code' => 'PK',
             ]];
             if ($addressRow && ! $addressRow[0]['id']) unset($addressRow[0]['id']);
             $profile = $profileInput;
