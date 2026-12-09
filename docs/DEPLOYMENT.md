@@ -1,5 +1,17 @@
 # Deployment
 
+## Missing HR permissions after a manual import
+
+If **Roles → Edit role** shows only **View HR**, check that the live release
+has the HR routes and that the HR foundation tables exist. The earlier manual
+foundation SQL omitted the permission catalog inserts. For an existing HR
+installation, import the [HR permission repair](../database/sql/repair_hr_permission_catalog.sql)
+in the ERP database. The verification query should return three HR codes.
+Refresh **Roles → Edit role** and save the intended HR grants on each role.
+The repair preserves existing grants. For a new HR installation, use the
+[corrected foundation SQL](../database/sql/2026_12_06_hr_payroll_foundation.sql)
+or the equivalent Laravel migration.
+
 ## Stock-neutral direct sale migration (2026-11-30)
 
 Run `php artisan migrate` with PHP 8.3 or newer. Migration
