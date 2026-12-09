@@ -343,7 +343,7 @@ class PackingService
                         $this->unpackOrigin($layer->id, $h->product_pack_spec_id);
                     }
                 }
-                $movement = $this->stock->movement($d, $p->id, D::negative($qty), 'packing');
+                $movement = $this->stock->movement($actor, $d, $p->id, D::negative($qty), 'packing');
                 foreach ($fifo as [$layer,$take]) {
                     [$allocation,$value] = $this->stock->issue($d, $movement, $layer, $take);
                     $inputs[] = [$allocation, $value];
@@ -364,7 +364,7 @@ class PackingService
                 if (bccomp($amount, $left, 4) > 0) {
                     $amount = $left;
                 }$left = bcsub($left, $amount, 4);
-                $movement = $this->stock->movement($d, $p->id, $q, 'packing');
+                $movement = $this->stock->movement($actor, $d, $p->id, $q, 'packing');
                 $layer = $this->stock->receipt($d, $movement, $q, $amount);
                 $targets[$o->id] = ['layer' => $layer, 'amount' => $amount];
                 $o->update(['stock_movement_id' => $movement->id]);

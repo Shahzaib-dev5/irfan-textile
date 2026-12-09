@@ -1,5 +1,20 @@
 # Testing and validation
 
+## Direct Supplier Bills (2026-12-09)
+
+On PHP 8.4.9 and isolated MariaDB 10.4.32, the Direct Supplier Bill, Direct Vendor
+Bill and Purchasing suites passed 23 tests and 262 assertions. Direct Supplier
+Bill coverage includes a historical dated payable with all three units, duplicate
+submission and reference handling, product lines and PDF output, supplier ledger
+totals, atomic edit rollback, reversal retries, closed dates and releasing
+applied payments. The Vite production build, PHP lint, Blade compilation
+and six route registrations passed. Two legacy Finance navigation assertions
+look for the inactive secondary navigation markup.
+
+The standalone sql import was tested in a disposable MariaDB schema. Both
+table definitions matched the Laravel migration, the expected configuration
+and migration records were installed, and the preflight rejected a second import.
+
 ## Transaction PDF contacts and customer address (2026-12-03)
 
 - Company Settings persistence passed: 1 test / 7 assertions, including both

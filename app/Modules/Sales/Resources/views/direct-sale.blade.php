@@ -2,6 +2,9 @@
 @section('title','Direct sale')
 @section('content')
 <div class="flex flex-wrap items-start justify-between gap-4"><div><h1 class="text-3xl font-semibold">{{ isset($correctionDocument) ? 'Edit Direct Sale '.$correctionDocument->number : 'Direct sale' }}</h1><p class="mt-2 max-w-3xl text-sm text-slate-500">Create a customer invoice without changing warehouse stock. Receive the full amount, receive part now and keep the balance on credit, or place the full invoice on credit.</p></div><a href="{{ route('sales.index',['kind'=>'invoice']) }}" class="rounded-lg border border-line bg-white px-4 py-2 text-sm">Sales invoices</a></div>
+@unless(isset($correctionDocument))
+<a href="{{ route('sales.create', ['kind' => 'dispatch', 'direct' => 1]) }}" class="mt-3 inline-block text-sm font-medium text-brand">Sell warehouse stock</a>
+@endunless
 @if(!$suitUnit)<section class="mt-6 rounded-xl bg-amber-50 p-5 text-sm">The active SUIT unit is required before direct sales can be entered.</section>
 @else
 @php

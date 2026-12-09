@@ -85,6 +85,12 @@ requirements below are historical where superseded by that guide.
 
 ## Phase 12 — Accounting and finance
 
+Finance > Textile bill > Direct Supplier Bill records previous textile purchases
+with free-text products and a supplier payable. The bill has a downloadable PDF
+and auditable edit and delete actions. See [Accounting and Finance](docs/ACCOUNTING_FINANCE.md#direct-supplier-bill).
+
+HR & Payroll now includes employee records, attendance, leave review, payroll drafts and Finance-linked salary payment/reversal. Reporting provides read-only sales, purchase, payroll and stock summaries. Payroll amounts are operator-entered; attendance is not used to automatically calculate pay. Payslips and statutory filing are outside scope. See [HR & Reporting](docs/HR_REPORTING.md).
+
 Finance adds guided accounts, journals, cash/bank, payments, receipts, settlements,
 controlled reversals, supplier return credits, bank reconciliation and financial
 statements. Existing operational journals remain the source; no financial balance

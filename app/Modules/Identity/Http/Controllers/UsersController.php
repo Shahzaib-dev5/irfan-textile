@@ -5,6 +5,7 @@ namespace App\Modules\Identity\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\AccessRole;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Modules\Identity\Http\Requests\StoreUserRequest;
 use App\Modules\Identity\Http\Requests\UpdateUserRequest;
 use App\Modules\Identity\Services\UserManagementService;
@@ -24,7 +25,7 @@ class UsersController extends Controller
     {
         $this->authorize('create', User::class);
 
-        return view('module.identity::users.form', ['user' => new User(['is_active' => true]), 'roles' => AccessRole::query()->where('is_active', true)->orderBy('name')->get(), 'selected' => []]);
+        return $this->form(new User(['is_active' => true]));
     }
 
     public function store(StoreUserRequest $request, UserManagementService $service): RedirectResponse
@@ -38,7 +39,20 @@ class UsersController extends Controller
     {
         $this->authorize('update', $user);
 
-        return view('module.identity::users.form', ['user' => $user->load('accessRoles'), 'roles' => AccessRole::query()->where('is_active', true)->orderBy('name')->get(), 'selected' => $user->accessRoles->modelKeys()]);
+        return $this->form($user);
+    }
+
+    private function form(User $user): View
+    {
+        $canAssign = auth()->user()->hasRole('super-admin');
+
+        return view('module.identity::users.form', [
+            'user' => $user,
+            'roles' => AccessRole::where('is_active', true)->orderBy('name')->get(),
+            'selected' => $user->exists ? $user->accessRoles->modelKeys() : [],
+            'warehouseChoices' => $canAssign ? Warehouse::orderBy('name')->get() : null,
+            'selectedWarehouses' => $canAssign && $user->exists ? $user->warehouses->modelKeys() : [],
+        ]);
     }
 
     public function update(UpdateUserRequest $request, User $user, UserManagementService $service): RedirectResponse

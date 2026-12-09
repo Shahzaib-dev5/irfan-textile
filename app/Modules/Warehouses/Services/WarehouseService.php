@@ -14,7 +14,10 @@ class WarehouseService
     {
         return DB::transaction(function () use ($actor, $input, $id, $location) {
             Guard::company();
-            Guard::actor($actor, 'warehouses.manage');
+            $user = Guard::actor($actor, 'warehouses.manage');
+            if ($id) {
+                abort_unless(WarehouseAccess::canAccess($user, $id), 403);
+            }
             if ($location) {
                 Guard::fail('Manage warehouses only. Internal storage is assigned automatically.');
             }

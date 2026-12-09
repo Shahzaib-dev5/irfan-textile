@@ -39,6 +39,7 @@ use App\Modules\Inventory\Services\SalesReservations;
 use App\Modules\Inventory\Services\BillCostAdjustment;
 use App\Modules\Inventory\Services\StockLedger;
 use App\Modules\Inventory\Support\Decimal as D;
+use App\Modules\Warehouses\Services\WarehouseAccess;
 use App\Modules\Purchasing\Services\PurchaseDocuments;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -228,6 +229,7 @@ class SalesService
             $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
             if ($existing = Document::where('idempotency_key', $data['idempotency_key'])->first()) {
                 $this->kind($existing);
+                WarehouseAccess::assertDocument($actor, $existing);
                 if ((AuditEvent::where('document_id', $existing->id)->where('action', 'sales_draft_created')->first()?->after_json['input_hash'] ?? null) !== $hash) {
                     G::fail('Creation key was reused with different data.');
                 }
@@ -355,6 +357,7 @@ class SalesService
                     $this->validateCredits($header, $data['document_date']);
                     break;
             }
+            WarehouseAccess::assertDocument($actor, $doc);
             $this->audit->record('documents', $doc->id, 'sales_draft_created', null, ['input_hash' => $hash, 'payload_hash' => $this->hash($doc)], $actor, $doc->id);
             $this->documents->event($doc, 'created', $actor, $doc->idempotency_key, null, 'draft');
 
@@ -395,6 +398,7 @@ class SalesService
         return $this->transaction($actor, 'sales.documents.confirm', function () use ($actor, $id, $key, $version) {
             $doc = Document::with('type')->lockForUpdate()->findOrFail($id);
             $kind = $this->kind($doc);
+            WarehouseAccess::assertDocument($actor, $doc);
             if ($doc->status === 'posted' && $doc->posting_key === $key && hash_equals($doc->getRawOriginal('payload_hash'), hex2bin($this->hash($doc)))) {
                 return $doc;
             }
@@ -429,7 +433,7 @@ class SalesService
                 $h->refresh();
                 $this->journals->post($doc, [$this->account('customer_receivable') => $h->net_amount, $this->account('unbilled_receivable') => D::negative($h->net_amount, 4)], 'operational', $customer->party_id, $customer->id, $due);
             } elseif ($kind === 'return') {
-                $this->postReturn($doc, $h, $customer);
+                $this->postReturn($actor, $doc, $h, $customer);
             } else {
                 $this->validateCredits($h, $doc->document_date->format('Y-m-d'));
                 $h->refresh();
@@ -499,7 +503,7 @@ class SalesService
             if (! $revenueAccount->is_active || ! $revenueAccount->is_postable || $revenueAccount->account_type !== 'income' || $revenueAccount->control_type !== 'none') {
                 G::fail('The frozen dispatch revenue account is inactive or invalid. Cancel and recreate the draft after reviewing account configuration.');
             }
-            $movement = $this->stock->movement($doc, $p->id, D::negative($qty), 'sales_dispatch');
+            $movement = $this->stock->movement($actor, $doc, $p->id, D::negative($qty), 'sales_dispatch');
             foreach ($this->stock->plan($p->id, $qty, $date) as [$layer,$take]) {
                 [$allocation,$money] = $this->stock->issue($doc, $movement, $layer, $take);
                 $this->stock->link($doc, $allocation, $money, null, $this->account('sales_cogs'));
@@ -552,7 +556,7 @@ class SalesService
         $header->update(['net_amount' => $total, 'gross_amount' => $total]);
     }
 
-    private function postReturn(Document $doc, SalesReturn $header, PartyRole $customer): void
+    private function postReturn(int $actor, Document $doc, SalesReturn $header, PartyRole $customer): void
     {
         $date = $doc->document_date->format('Y-m-d');
         $total = '0';
@@ -583,7 +587,7 @@ class SalesService
                 $cost = bcadd($cost, $amount, 4);
                 $links[] = [$a, $amount];
             }
-            $movement = $this->stock->movement($doc, $p->id, $qty, 'sales_return');
+            $movement = $this->stock->movement($actor, $doc, $p->id, $qty, 'sales_return');
             $layer = $this->stock->receipt($doc, $movement, $qty, $cost);
             foreach ($links as [$allocation,$money]) {
                 $this->stock->link($doc, $allocation, $money, $layer->id, null, bcdiv($qty, $dispatch->base_quantity, 10));
@@ -640,6 +644,7 @@ class SalesService
         $this->transaction($actor, 'sales.documents.manage', function () use ($actor, $id, $version, $reason) {
             $doc = Document::lockForUpdate()->findOrFail($id);
             $this->kind($doc);
+            WarehouseAccess::assertDocument($actor, $doc);
             if ($doc->status !== 'draft' || $doc->lock_version !== $version) {
                 G::fail('Only the current unfinished draft can be cancelled.');
             }
@@ -668,6 +673,8 @@ class SalesService
     {
         $this->transaction($actor, 'sales.stock.reserve', function () use ($actor, $orderId, $input) {
             $data = validator($input, ['key' => 'nullable|uuid', 'sales_order_line_id' => 'required|integer', 'stock_position_id' => 'required|integer', 'quantity' => 'required|decimal:0,6|gt:0', 'expires_at' => 'nullable|date|after:now'])->validate();
+            $position = StockPosition::with('location')->findOrFail($data['stock_position_id']);
+            WarehouseAccess::assertWarehouse($actor, $position->location->warehouse_id);
             $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
             if (! empty($data['key']) && ($prior = AuditEvent::where('document_id', $orderId)->where('action', 'sales_reservation_created')->where('after_json->key', $data['key'])->first())) {
                 if (($prior->after_json['input_hash'] ?? null) !== $hash) {

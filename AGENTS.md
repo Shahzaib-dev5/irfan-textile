@@ -77,6 +77,10 @@ transactions and safe deterministic migrations. Never drop production data or
 run destructive resets without explicit authorization. Explain migration impact
 before changing approved database decisions.
 
+For each new database migration, include the matching standalone MySQL SQL in
+`database/sql/` for manual deployment, with migration registration and
+verification queries.
+
 Use real screens, services and tests in implementation phases. Seeders provide
 configuration/demo data only. Never claim functionality exists without its code
 and tests. Run relevant checks, report actual results and distinguish a design

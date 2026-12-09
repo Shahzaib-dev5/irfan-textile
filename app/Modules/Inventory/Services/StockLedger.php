@@ -11,6 +11,7 @@ use App\Models\StockBalance;
 use App\Models\StockCostLayer;
 use App\Models\StockMovement;
 use App\Models\StockPosition;
+use App\Modules\Warehouses\Services\WarehouseAccess;
 use App\Models\StockReservation;
 use App\Modules\Inventory\Support\Decimal as D;
 use Illuminate\Support\Facades\DB;
@@ -121,8 +122,13 @@ class StockLedger
         return $plan;
     }
 
-    public function movement(Document $document, int $position, string $quantity, string $reason, ?int $original = null): StockMovement
+    public function movement(int $actor, Document $document, int $position, string $quantity, string $reason, ?int $original = null): StockMovement
     {
+        $location = StockPosition::with('location')->findOrFail($position)->location;
+        if ($location->location_type !== 'contractor') {
+            WarehouseAccess::assertWarehouse($actor, $location->warehouse_id);
+        }
+
         return StockMovement::create(['document_id' => $document->id, 'sequence' => 1 + (int) $document->movements()->max('sequence'), 'stock_position_id' => $position, 'quantity_delta' => $quantity, 'movement_reason' => $reason, 'reversal_of_movement_id' => $original]);
     }
 

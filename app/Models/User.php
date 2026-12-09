@@ -24,6 +24,11 @@ class User extends Authenticatable
         return $this->belongsToMany(AccessRole::class, 'user_roles')->withPivot('assigned_by')->withTimestamps();
     }
 
+    public function warehouses(): BelongsToMany
+    {
+        return $this->belongsToMany(Warehouse::class, 'warehouse_user');
+    }
+
     public function hasRole(string $code): bool
     {
         return $this->accessRoles()->where('access_roles.code', $code)->where('access_roles.is_active', true)->exists();

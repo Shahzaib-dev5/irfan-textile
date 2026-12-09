@@ -10,7 +10,7 @@ class AccessRole extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['code', 'name', 'description', 'is_active'];
+    protected $fillable = ['code', 'name', 'description', 'is_active', 'warehouse_scope'];
 
     protected function casts(): array
     {
@@ -25,5 +25,10 @@ class AccessRole extends Model
     public function permissions(): BelongsToMany
     {
         return $this->belongsToMany(Permission::class, 'role_permissions')->withTimestamps();
+    }
+
+    public function warehouses(): BelongsToMany
+    {
+        return $this->belongsToMany(Warehouse::class);
     }
 }

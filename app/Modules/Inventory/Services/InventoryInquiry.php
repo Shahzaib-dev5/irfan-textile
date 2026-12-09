@@ -6,6 +6,7 @@ use App\Models\StockBalance;
 use App\Models\StockCostLayer;
 use App\Models\StockPosition;
 use App\Modules\Core\Services\AuditLogger;
+use App\Modules\Warehouses\Services\WarehouseAccess;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,7 @@ class InventoryInquiry
 
     public function positions(array $filters = []): LengthAwarePaginator
     {
-        return StockPosition::with(['lot.item.baseUnit', 'location.warehouse', 'roll', 'layers'])->select('stock_positions.*')
+        return WarehouseAccess::atLocation(StockPosition::query())->with(['lot.item.baseUnit', 'location.warehouse', 'roll', 'layers'])->select('stock_positions.*')
             ->when($filters['item_type'] ?? null, fn ($q, $type) => $q->whereHas('lot.item', fn ($q) => $q->where('item_type', $type)))
             ->selectSub(DB::table('stock_movements')->selectRaw('COALESCE(SUM(quantity_delta),0)')->whereColumn('stock_position_id', 'stock_positions.id'), 'ledger_quantity')
             ->selectSub(DB::table('stock_reservations')->selectRaw('COALESCE(SUM(quantity-fulfilled_quantity-released_quantity),0)')->whereColumn('stock_position_id', 'stock_positions.id'), 'ledger_reserved')
@@ -50,7 +51,7 @@ class InventoryInquiry
             ->when($filters['warehouse_id'] ?? null, fn ($q, $id) => $q->where('w.id', $id))
             ->when($filters['quality_status'] ?? null, fn ($q, $status) => $q->where('sl.quality_status', $status));
 
-        $rows = $query->selectRaw("wl.location_type, wl.contractor_vendor_party_role_id, COALESCE(p.trading_name, p.legal_name, 'Vendor') as vendor_name, w.id as warehouse_id, w.name as warehouse_name, i.item_type, u.code as unit, COALESCE(SUM(m.quantity),0) as on_hand, COALESCE(SUM(r.quantity),0) as reserved, COALESCE(SUM(v.value_pkr),0) as value_pkr")
+        $rows = WarehouseAccess::restrict($query, 'wl.warehouse_id')->selectRaw("wl.location_type, wl.contractor_vendor_party_role_id, COALESCE(p.trading_name, p.legal_name, 'Vendor') as vendor_name, w.id as warehouse_id, w.name as warehouse_name, i.item_type, u.code as unit, COALESCE(SUM(m.quantity),0) as on_hand, COALESCE(SUM(r.quantity),0) as reserved, COALESCE(SUM(v.value_pkr),0) as value_pkr")
             ->groupBy('wl.location_type', 'wl.contractor_vendor_party_role_id', 'p.trading_name', 'p.legal_name', 'w.id', 'w.name', 'i.item_type', 'u.code')
             ->orderBy('w.name')->orderBy('u.code')->get();
 
@@ -70,7 +71,7 @@ class InventoryInquiry
     /** Filtered on-hand totals by item with their physical lot/location detail. */
     public function itemBreakdown(array $filters = []): Collection
     {
-        $positions = StockPosition::with(['lot.item.baseUnit', 'location.warehouse', 'roll'])
+        $positions = WarehouseAccess::atLocation(StockPosition::query())->with(['lot.item.baseUnit', 'location.warehouse', 'roll'])
             ->select('stock_positions.*')
             ->selectSub(DB::table('stock_movements')->selectRaw('COALESCE(SUM(quantity_delta),0)')->whereColumn('stock_position_id', 'stock_positions.id'), 'ledger_quantity')
             ->when($filters['q'] ?? null, fn ($q, $search) => $q->where(fn ($s) => $s->whereHas('lot', fn ($l) => $l->where('lot_number', 'like', '%'.$search.'%')->orWhereHas('item', fn ($i) => $i->where('sku', 'like', '%'.$search.'%')->orWhere('name', 'like', '%'.$search.'%')))->orWhereHas('roll', fn ($r) => $r->where('roll_number', 'like', '%'.$search.'%'))))

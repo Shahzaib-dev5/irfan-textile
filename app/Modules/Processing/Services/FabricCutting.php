@@ -64,7 +64,7 @@ class FabricCutting
             Guard::fail('Loss share is too small for cost lineage precision.');
         }
         foreach ($ledger->plan($source->id, $quantity, $d['document_date']) as [$layer, $take]) {
-            $movement = $ledger->movement($doc, $source->id, D::negative($take), 'production');
+            $movement = $ledger->movement($actor, $doc, $source->id, D::negative($take), 'production');
             [$allocation, $cost] = $ledger->issue($doc, $movement, $layer, $take);
             $expense = D::round(bcmul($cost, $fraction, 18));
             $total = bcadd($total, $cost, 4);
@@ -73,7 +73,7 @@ class FabricCutting
             $date = $layer->fifo_date->format('Y-m-d');
             $fifo = $fifo === null || $date < $fifo ? $date : $fifo;
         }
-        $movement = $ledger->movement($doc, $target->id, $out, 'production');
+        $movement = $ledger->movement($actor, $doc, $target->id, $out, 'production');
         $outputLayer = $ledger->receipt($doc, $movement, $out, bcsub($total, $loss, 4), $fifo);
         foreach ($parts as [$allocation, $cost, $expense]) {
             $ledger->link($doc, $allocation, bcsub($cost, $expense, 4), $outputLayer->id, null, bcsub('1', $fraction, 10));

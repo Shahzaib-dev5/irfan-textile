@@ -1,6 +1,6 @@
 @props(['name' => 'warehouse_location_id', 'bindName' => null, 'warehouse' => false, 'model' => null, 'value' => null, 'locations' => null, 'required' => true])
 @php
-    $stores = \App\Models\Warehouse::with(['locations' => fn($q) => $q->where('location_type','internal')->where('is_active',true)->orderBy('id')])->where('is_active',true)->orderBy('name')->get();
+    $stores = \App\Modules\Warehouses\Services\WarehouseAccess::restrict(\App\Models\Warehouse::query(), 'warehouses.id')->with(['locations' => fn($q) => $q->where('location_type','internal')->where('is_active',true)->orderBy('id')])->where('is_active',true)->orderBy('name')->get();
     $choices = $stores->map(function($store) use ($warehouse, $locations) {
         $places = $locations === null ? $store->locations : $locations->where('warehouse_id',$store->id)->where('location_type','internal');
         $place = $places->firstWhere('code','MAIN') ?? $places->first();

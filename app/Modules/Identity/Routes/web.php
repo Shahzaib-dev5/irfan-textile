@@ -31,5 +31,7 @@ Route::middleware(['auth', 'active.user'])->group(function (): void {
         Route::get('/roles/{role}/edit', [AccessRolesController::class, 'edit'])->middleware('permission:identity.roles.manage')->name('roles.edit');
         Route::put('/roles/{role}', [AccessRolesController::class, 'update'])->middleware('permission:identity.roles.manage')->name('roles.update');
         Route::get('/permissions', [PermissionsController::class, 'index'])->middleware('permission:identity.permissions.view')->name('permissions.index');
+        Route::put('/permissions/roles/{role}/warehouses', [PermissionsController::class, 'updateWarehouses'])
+            ->middleware(['permission:identity.permissions.view', 'permission:identity.roles.manage'])->name('permissions.warehouses.update');
     });
 });

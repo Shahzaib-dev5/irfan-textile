@@ -16,6 +16,7 @@ class StoreAccessRoleRequest extends FormRequest
     public function rules(): array
     {
         return ['name' => ['required', 'string', 'max:100'], 'description' => ['nullable', 'string', 'max:500'], 'is_active' => ['required', 'boolean'],
-            'permission_ids' => ['sometimes', 'array'], 'permission_ids.*' => ['integer', Rule::exists('permissions', 'id')]];
+            'permission_ids' => ['sometimes', 'array'], 'permission_ids.*' => ['integer', Rule::exists('permissions', 'id')],
+            'warehouse_scope' => ['sometimes', Rule::in(['user', 'selected'])]] + UpdateRoleWarehousesRequest::selectionRules();
     }
 }

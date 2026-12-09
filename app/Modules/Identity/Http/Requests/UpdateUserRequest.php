@@ -19,6 +19,8 @@ class UpdateUserRequest extends FormRequest
 
         return ['name' => ['required', 'string', 'max:150'], 'email' => ['required', 'email', 'max:254', 'lowercase', Rule::unique('users', 'email')->ignore($user)],
             'password' => ['nullable', Password::min(14)->mixedCase()->numbers()->symbols()], 'is_active' => ['required', 'boolean'],
-            'role_ids' => ['required', 'array', 'min:1'], 'role_ids.*' => ['integer', Rule::exists('access_roles', 'id')->where('is_active', true)]];
+            'role_ids' => ['required', 'array', 'min:1'], 'role_ids.*' => ['integer', Rule::exists('access_roles', 'id')->where('is_active', true)],
+            'warehouse_access' => ['sometimes', 'accepted'], 'warehouse_ids' => ['sometimes', 'array', 'list'],
+            'warehouse_ids.*' => ['integer', 'distinct', Rule::exists('warehouses', 'id')]];
     }
 }

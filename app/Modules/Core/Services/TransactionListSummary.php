@@ -2,6 +2,7 @@
 
 namespace App\Modules\Core\Services;
 
+use App\Models\DirectSupplierBill;
 use App\Models\DirectVendorBill;
 use App\Models\Document;
 use App\Models\GoodsReceipt;
@@ -54,6 +55,7 @@ class TransactionListSummary
         'sales_return' => [SalesReturn::class, ['customer.party', 'lines.position.lot.item.baseUnit']],
         'sales_credit_note' => [SalesCreditNote::class, ['invoice.customer.party', 'lines.match.line.item.baseUnit']],
         'finance_direct_vendor_bill' => [DirectVendorBill::class, ['vendor.party', 'lines']],
+        'finance_direct_supplier_bill' => [DirectSupplierBill::class, ['supplier.party', 'lines']],
         'finance_supplier_credit' => [PurchaseCreditNote::class, ['invoice.supplier.party', 'lines.invoiceLine.item.baseUnit']],
         'finance_settlement' => [SettlementBatch::class, ['party']],
     ];
@@ -275,6 +277,9 @@ class TransactionListSummary
             })),
             'finance_direct_vendor_bill' => $this->summary($source->vendor?->party?->legal_name, $source->lines->map(
                 fn ($line) => $this->line(null, $line->quantity, $line->unit_code, note: $line->service_name, fallback: $line->fabric_component),
+            )),
+            'finance_direct_supplier_bill' => $this->summary($source->supplier->party->legal_name, $source->lines->map(
+                fn ($line) => $this->line(null, $line->quantity, $line->unit_code, fallback: $line->product),
             )),
             'finance_supplier_credit' => $this->summary($source->invoice?->supplier?->party?->legal_name, $source->lines->map(
                 fn ($line) => $this->line($line->invoiceLine?->item, $line->credited_quantity, $line->invoiceLine?->item?->baseUnit?->code, 'Credited', fallback: $line->description),

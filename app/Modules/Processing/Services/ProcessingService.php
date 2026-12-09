@@ -613,7 +613,7 @@ class ProcessingService
             $h = $this->header($doc);
 
             match ($kind) {
-                'job' => $this->approveJob($h),'dispatch' => $this->postDispatch($doc, $h),'receipt' => $this->postReceipt($doc, $h),'bill' => $this->postBill($doc, $h)
+                'job' => $this->approveJob($h),'dispatch' => $this->postDispatch($actor, $doc, $h),'receipt' => $this->postReceipt($actor, $doc, $h),'bill' => $this->postBill($doc, $h)
             };
             $this->documents->finish($doc, $actor, $key, $this->payloadHash($doc));
 
@@ -686,7 +686,7 @@ class ProcessingService
         }
     }
 
-    private function postDispatch(Document $doc, ProcessingDispatch $h): void
+    private function postDispatch(int $actor, Document $doc, ProcessingDispatch $h): void
     {
         $this->postedExecution($doc, $h);
         $batchId = ProcessingJob::findOrFail($h->processing_job_document_id)->manufacturing_batch_document_id;
@@ -744,9 +744,9 @@ class ProcessingService
             if ($batchId) {
                 app(ProductionProgress::class)->assertWipOrigin([$layer->id], $batchId, null);
             }
-            $from = $this->stock->movement($doc, $p->id, D::negative($l->quantity), 'processing');
+            $from = $this->stock->movement($actor, $doc, $p->id, D::negative($l->quantity), 'processing');
             [$a,$cost] = $this->stock->issue($doc, $from, $layer, $l->quantity);
-            $to = $this->stock->movement($doc, $l->contractor_stock_position_id, $l->quantity, 'processing');
+            $to = $this->stock->movement($actor, $doc, $l->contractor_stock_position_id, $l->quantity, 'processing');
             $target = $this->stock->receipt($doc, $to, $l->quantity, $cost, $layer->fifo_date->format('Y-m-d'));
             $this->stock->link($doc, $a, $cost, $target->id, null);
             $l->update(['source_stock_movement_id' => $from->id, 'contractor_stock_movement_id' => $to->id]);
@@ -767,7 +767,7 @@ class ProcessingService
         return $v;
     }
 
-    private function postReceipt(Document $doc, ProcessingReceipt $h): void
+    private function postReceipt(int $actor, Document $doc, ProcessingReceipt $h): void
     {
         $this->postedExecution($doc, $h);
         $date = $doc->document_date->format('Y-m-d');
@@ -797,14 +797,14 @@ class ProcessingService
                 Guard::fail('Returned item differs from the approved stage output/disposition.');
             }
             $layer = StockCostLayer::where('receipt_stock_movement_id', $dispatch->contractor_stock_movement_id)->lockForUpdate()->firstOrFail();
-            $from = $this->stock->movement($doc, $l->source_stock_position_id, D::negative($l->source_quantity), 'processing');
+            $from = $this->stock->movement($actor, $doc, $l->source_stock_position_id, D::negative($l->source_quantity), 'processing');
             [$a,$cost] = $this->stock->issue($doc, $from, $layer, $l->source_quantity);
             if ($l->abnormal_loss_account_id && ($l->abnormal_loss_account_id !== $this->documents->account('abnormal_processing_loss') || LedgerAccount::findOrFail($l->abnormal_loss_account_id)->account_type !== 'expense')) {
                 Guard::fail('Abnormal loss requires the configured expense account; refresh this draft.');
             }
             $abnormal = bccomp($l->abnormal_loss_quantity, '0', 6) > 0 ? D::round(bcdiv(bcmul($cost, $l->abnormal_loss_quantity, 18), $l->source_quantity, 12)) : '0.0000';
             $outputCost = bcadd(bcsub($cost, $abnormal, 4), $allocatedCharges[$l->id], 4);
-            $to = $this->stock->movement($doc, $l->output_stock_position_id, $l->output_quantity, 'processing');
+            $to = $this->stock->movement($actor, $doc, $l->output_stock_position_id, $l->output_quantity, 'processing');
             $outLayer = $this->stock->receipt($doc, $to, $l->output_quantity, $outputCost, $layer->fifo_date->format('Y-m-d'));
             if (bccomp($l->abnormal_loss_quantity, '0', 6) > 0) {
                 $fraction = bcdiv($l->abnormal_loss_quantity, $l->source_quantity, 10);

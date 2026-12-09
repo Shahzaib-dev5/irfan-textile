@@ -30,6 +30,7 @@ use App\Models\WarehouseLocation;
 use App\Modules\Accounting\Services\SourceJournal;
 use App\Modules\Core\Services\AuditLogger;
 use App\Modules\Inventory\Support\Decimal as D;
+use App\Modules\Warehouses\Services\WarehouseAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -39,10 +40,12 @@ class InventoryService
 {
     public function __construct(private StockLedger $ledger, private AuditLogger $audit) {}
 
-    private function inventoryDocument(int $id): Document
+    private function inventoryDocument(int $id, int $actor): Document
     {
         $document = Document::with('type')->lockForUpdate()->findOrFail($id);
         abort_unless($document->type->module_code === 'inventory' && $document->type->code !== 'fabric_cutting', 404);
+
+        WarehouseAccess::assertDocument($actor, $document);
 
         return $document;
     }
@@ -121,11 +124,13 @@ class InventoryService
                     InventoryGuard::fail('This request key belongs to a different draft payload.');
                 }
 
+                WarehouseAccess::assertDocument($actor, $existing);
+
                 return $existing;
             }
             [$year,$period] = $this->calendar($data['document_date']);
             $type = DocumentType::where('code', 'inventory_'.$data['kind'])->where('is_active', true)->firstOrFail();
-            $document = $documentId ? $this->inventoryDocument($documentId) : new Document;
+            $document = $documentId ? $this->inventoryDocument($documentId, $actor) : new Document;
             if ($document->exists) {
                 $this->draft($document, $data['lock_version'] ?? -1);
                 if ($document->document_type_id !== $type->id || $document->idempotency_key !== $data['idempotency_key']) {
@@ -149,6 +154,7 @@ class InventoryService
             } else {
                 $this->prepareTransfer($document, $data);
             }
+            WarehouseAccess::assertDocument($actor, $document);
             $this->audit->record('documents', $document->id, $documentId ? 'draft_updated' : 'draft_created', null, ['create_input_hash' => $hash, 'document' => $document->toArray(), 'payload' => $this->payload($document)], $actor, $document->id);
             if (! $documentId) {
                 $this->event($document, null, 'draft', $actor, $data['idempotency_key']);
@@ -319,7 +325,7 @@ class InventoryService
         $this->key($key);
 
         return $this->transaction($actor, 'inventory.post', function () use ($actor, $id, $key, $version) {
-            $doc = $this->inventoryDocument($id);
+            $doc = $this->inventoryDocument($id, $actor);
             $hash = hash('sha256', json_encode($this->payload($doc), JSON_THROW_ON_ERROR), true);
             if (in_array($doc->status, ['posted', 'reversed'], true)) {
                 if ($doc->posting_key === $key && hash_equals($doc->getRawOriginal('payload_hash'), $hash)) {
@@ -335,7 +341,7 @@ class InventoryService
             if ($doc->transfer) {
                 $positions = $this->postTransfer($doc, $actor);
             } elseif ($doc->adjustment) {
-                $positions = $this->postAdjustment($doc);
+                $positions = $this->postAdjustment($actor, $doc);
             } else {
                 InventoryGuard::fail('The inventory document has no typed header.');
             }
@@ -360,7 +366,7 @@ class InventoryService
         }
     }
 
-    private function postAdjustment(Document $doc): array
+    private function postAdjustment(int $actor, Document $doc): array
     {
         $positions = [];
         $journal = [];
@@ -392,7 +398,7 @@ class InventoryService
             if (bccomp($qty, '0', 6) < 0 && bccomp(D::negative($qty), $this->ledger->available($position->id, $doc->id), 6) > 0) {
                 InventoryGuard::fail('Issue exceeds unreserved stock.');
             }
-            $movement = $this->ledger->movement($doc, $position->id, $qty, $reason === 'write_off' ? 'damage' : $reason);
+            $movement = $this->ledger->movement($actor, $doc, $position->id, $qty, $reason === 'write_off' ? 'damage' : $reason);
             $amount = '0.0000';
             if (bccomp($qty, '0', 6) > 0) {
                 if ($line->positive_unit_cost_pkr === null) {
@@ -483,9 +489,9 @@ class InventoryService
             if ($layer->stock_position_id !== $source->id || $layer->fifo_date->gt($doc->document_date)) {
                 InventoryGuard::fail('The selected FIFO source is invalid.');
             }
-            $out = $this->ledger->movement($doc, $source->id, D::negative($line->quantity), 'transfer');
+            $out = $this->ledger->movement($actor, $doc, $source->id, D::negative($line->quantity), 'transfer');
             [$allocation,$cost] = $this->ledger->issue($doc, $out, $layer, $line->quantity);
-            $in = $this->ledger->movement($doc, $target->id, $line->quantity, 'transfer');
+            $in = $this->ledger->movement($actor, $doc, $target->id, $line->quantity, 'transfer');
             $destinationLayer = $this->ledger->receipt($doc, $in, $line->quantity, $cost, $layer->fifo_date->format('Y-m-d'));
             $this->ledger->link($doc, $allocation, $cost, $destinationLayer->id, null);
             $line->update(['source_stock_movement_id' => $out->id, 'destination_stock_movement_id' => $in->id]);
@@ -534,7 +540,7 @@ class InventoryService
     {
         $this->reason($reason);
         $this->transaction($actor, 'inventory.manage', function () use ($actor, $id, $version, $reason) {
-            $doc = $this->inventoryDocument($id);
+            $doc = $this->inventoryDocument($id, $actor);
             $this->draft($doc, $version);
             $this->releaseInternal($doc, $actor, 'Document cancellation: '.$reason);
             $doc->update(['status' => 'cancelled', 'reason' => $reason, 'lock_version' => $doc->lock_version + 1]);
@@ -551,7 +557,7 @@ class InventoryService
     public function reserve(int $actor, int $id, int $version, ?string $expiresAt = null): void
     {
         $this->transaction($actor, 'inventory.reserve', function () use ($actor, $id, $version, $expiresAt) {
-            $doc = $this->inventoryDocument($id);
+            $doc = $this->inventoryDocument($id, $actor);
             $this->draft($doc, $version);
             $this->postingCalendar($doc);
             if (! $doc->transfer) {
@@ -586,7 +592,7 @@ class InventoryService
     {
         $this->reason($reason);
         $this->transaction($actor, 'inventory.reserve', function () use ($actor, $id, $version, $reason) {
-            $doc = $this->inventoryDocument($id);
+            $doc = $this->inventoryDocument($id, $actor);
             $this->draft($doc, $version);
             $this->releaseInternal($doc, $actor, $reason);
             $doc->increment('lock_version');
@@ -610,6 +616,10 @@ class InventoryService
         validator(['status' => $status], ['status' => 'required|in:pending,released,held,rejected'])->validate();
         $this->transaction($actor, 'inventory.manage', function () use ($actor, $lotId, $status, $reason) {
             $lot = StockLot::lockForUpdate()->findOrFail($lotId);
+            $warehouses = WarehouseLocation::whereHas('positions', fn ($positions) => $positions->where('stock_lot_id', $lotId))->distinct()->pluck('warehouse_id');
+            foreach ($warehouses as $warehouse) {
+                WarehouseAccess::assertWarehouse($actor, $warehouse);
+            }
             if ($status !== 'released' && StockReservation::whereIn('stock_position_id', $lot->positions()->pluck('id'))->whereRaw('quantity>fulfilled_quantity+released_quantity')->exists()) {
                 InventoryGuard::fail('Release outstanding reservations before holding or rejecting a lot.');
             }
@@ -625,13 +635,15 @@ class InventoryService
         $this->key($key);
 
         return $this->transaction($actor, 'inventory.reverse', function () use ($actor, $id, $date, $reason, $key) {
-            $original = $this->inventoryDocument($id);
+            $original = $this->inventoryDocument($id, $actor);
             if (Schema::hasTable('production_cost_allocations') && ProductionCostAllocation::whereIn('source_journal_line_id', JournalLine::where('journal_entry_id', $id)->pluck('id'))->whereHas('report.document', fn ($q) => $q->where('status', 'posted'))->exists()) {
                 InventoryGuard::fail('Actual source costs already absorbed by Production cannot be reversed. Unwind their dependent reports first.');
             }
 
             if ($existing = Document::where('reversal_of_document_id', $id)->first()) {
                 if ($existing->posting_key === $key && $existing->reason === $reason && $existing->document_date->format('Y-m-d') === $date) {
+                    WarehouseAccess::assertDocument($actor, $existing);
+
                     return $existing;
                 }
                 InventoryGuard::fail('This document already has a reversal.');
@@ -662,7 +674,7 @@ class InventoryService
             $allocations = [];
             // Reverse in descending movement order so destination layers are checked before source restoration.
             foreach ($original->movements()->orderByDesc('sequence')->get() as $movement) {
-                $inverse = $this->ledger->movement($doc, $movement->stock_position_id, D::negative($movement->quantity_delta), 'reversal', $movement->id);
+                $inverse = $this->ledger->movement($actor, $doc, $movement->stock_position_id, D::negative($movement->quantity_delta), 'reversal', $movement->id);
                 $movements[$movement->id] = $inverse;
                 foreach ($movement->allocations as $allocation) {
                     $layer = StockCostLayer::lockForUpdate()->findOrFail($allocation->stock_cost_layer_id);

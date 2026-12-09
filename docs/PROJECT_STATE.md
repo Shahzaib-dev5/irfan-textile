@@ -1,3 +1,115 @@
+## Warehouse selection on the Permissions page (2026-12-09)
+
+**Permissions** now lets a system administrator load a role, tick its warehouses
+and save the warehouse permissions directly. The role edit form has the same
+checkboxes. Explicit selections control the warehouses, stock, movements and
+warehouse-linked Sales records the role can access. The Stock and Sales services
+also use this selection when posting. Existing roles use individual assignments
+until configured. System administrators have access to every warehouse.
+
+The Identity controllers, role request and service, Permissions screen and
+shared role form fields reuse the existing WarehouseAccess query and guards.
+The save route is `PUT /identity/permissions/roles/{role}/warehouses`.
+Migration `2026_12_09_000003_add_role_warehouse_scope.php` adds
+`access_roles.warehouse_scope` and `access_role_warehouse`. Local MariaDB batch
+26 applied after backup. Eight operational and authorization table checksums
+matched. No role selection was set during migration.
+
+The focused Identity, Payroll and Warehouse suite passed 16 tests and 118
+assertions. Blade compilation, Vite and the standalone SQL import passed.
+The role test used two warehouses and verified that a selected role supersedes
+legacy user assignments, hides stock and denies a forged sale. Company-level
+Finance, and historical screens outside Inventory and Sales, retain existing
+module permissions. See [warehouse access](MAIN_WAREHOUSE.md#assign-warehouses-to-users)
+and [manual SQL](../database/sql/2026_12_09_role_warehouse_scope.sql).
+Ready for operator selection. Suggested commit `feat(identity): configure warehouse access from permissions`.
+
+## Warehouse access and HR/Payroll permissions (2026-12-09)
+
+**Roles → Edit role** groups View, Manage and Approve checkboxes separately
+for HR and Payroll. Payroll payment and reversal use the corresponding Finance
+permissions. **Users → Edit user** allows system administrators to assign
+warehouses. Inventory stock, totals, documents and movements, Sales
+availability and the stock dispatch and return workflows use those assignments.
+**Sales → Sell warehouse stock** opens the warehouse and lot picker. Forged
+stock selections are denied by the backend. Module permissions still govern
+access, and wholesale access remains separate.
+
+Files span the Identity forms and user service, HR/Payroll routes and views,
+the shared WarehouseAccess service, Inventory and Sales queries and posting
+checks, stock ledger callers, Reporting and the permission tests. Existing
+routes are reused, including `/identity/users/{user}/edit`,
+`/identity/roles/{role}/edit`, `/hr-payroll/payroll`, `/inventory` and
+`/sales/documents/create?kind=dispatch&direct=1`.
+
+Local MariaDB batch 25 applied
+`2026_12_09_000002_add_warehouse_and_payroll_permissions.php` after backup.
+It added `warehouse_user`, three Payroll permissions, and the corresponding
+grants for existing roles. Existing users were assigned the existing
+warehouses. Checksums matched across nine existing tables, including stock,
+journals, payroll and identity. See the
+[standalone SQL](../database/sql/2026_12_09_warehouse_and_payroll_permissions.sql).
+
+Focused verification passed 15 PHP tests and 89 assertions, four Sales
+frontend tests, eight local screen requests, Blade compilation and the Vite
+build. The SQL mirror passed an isolated MariaDB import and repeat-import
+check. Two broader legacy cases still assume manual contractor location
+creation and an old processing validation message. MySQL 8.4 remains
+unverified. Company Finance and other modules' historical document views
+retain their existing module access.
+
+Ready for local operator review. See [warehouse access](MAIN_WAREHOUSE.md#assign-warehouses-to-users)
+and [HR and Payroll access](HR_REPORTING.md#hr-and-payroll-access).
+Suggested commit `feat(identity): scope warehouse access and separate payroll permissions`.
+
+## Direct Supplier Bills (2026-12-09)
+
+**Finance > Textile bill > Direct Supplier Bill** records previous textile
+purchases as a supplier payable. The operator selects a supplier and bill date
+and enters one or more free-text products in meters, pieces or suits, with a PKR
+rate and optional line discount. Detail pages link to the supplier ledger and
+downloadable A4 PDF. Editing creates an atomic reversal and replacement. Deleting
+reverses the bill and keeps the original printable record.
+
+The six list, create, confirm, edit, update and delete routes are under
+`/accounting/finance/direct-supplier-bills`. Detail, print and PDF reuse Finance
+document routes. Files include the Accounting controller, request, posting
+service and three views, two bill models, Finance journal/PDF and shared
+navigation integrations, a matched-purchase duplicate-reference guard and
+`DirectSupplierBillTest`.
+
+Applied migration `2026_12_09_000001_add_direct_supplier_bills.php` to local
+MariaDB in batch 24 after a verified private backup. It added two tables, DSB
+numbering and the account 5124 posting mapping. Both bill tables were empty
+after migration. Seven history-table checksums matched before and after,
+including documents, journals, open items, stock and existing bill tables.
+
+The focused Direct Supplier Bill, Direct Vendor Bill and Purchasing run passed
+23 tests and 262 assertions. PHP syntax, Blade compilation, route registration
+and the 71-module Vite build passed. The local list and create routes returned
+HTTP 200. Two broader Finance assertions still
+expect the inactive secondary navigation markup. MySQL 8.4 remains unverified.
+
+Bill dates need an open period. Locally open calendar coverage starts
+2026-07-01. A bill correction releases allocations and preserves payment vouchers.
+Direct supplier posting records expense and payable without stock movement.
+See [Accounting and Finance](ACCOUNTING_FINANCE.md#direct-supplier-bill) and
+[deployment](DEPLOYMENT.md#direct-supplier-bills-migration-2026-12-09).
+Ready for local operator review. Suggested commit
+`feat(accounting): add historical direct supplier bills`.
+
+## HR & Payroll operational workflows (2026-12-06)
+
+The earlier HR overview foundation is now expanded with employee create/edit, daily attendance entry, leave requests and approval/rejection, payroll draft preparation, employee/period overlap checks, linked Finance payment journal and Finance reversal. Payroll uses DECIMAL snapshots; confirmation debits selected salary expense for gross pay, credits net pay to a configured cash/bank account, and credits any deductions to a selected liability account. The immutable Finance source document is linked to the payroll run. Payroll posting requires HR approval and Finance posting permissions; reversal additionally requires Finance reversal permission. Existing Finance services enforce balanced journal, company business date, open-period, audit and bank reconciliation controls. No employee or payroll transactions were seeded or posted.
+
+Schema stays on the six tables from migration `2026_12_06_000001_create_hr_payroll_foundation.php`; no further schema changes. HR screens/routes: `/hr-payroll`, `/hr-payroll/employees/create`, `/hr-payroll/{attendance,leave,payroll}`. Reporting remains its own read-only `/reporting` screen. Checks: PHP syntax, 14 HR route registrations, Blade view compilation and `git diff --check` passed. No tests or live payroll posting were run. Known limits: payroll amounts are operator-entered and not calculated from attendance; payslips, deduction remittance, employee advances, automatic payment execution and statutory filing are not included. Docs: [HR & Reporting](HR_REPORTING.md). Suggested commit: `feat(hr-payroll): add employee attendance leave and finance-linked payroll workflows`. Ready for code review; verify with authorized operators before first real payroll.
+
+## HR & Payroll and Reporting foundation (2026-12-06)
+
+Authorized follow-up adds protected `/hr-payroll` and `/reporting` entry screens and an additive HR/payroll schema foundation. HR schema covers employee identity, dated attendance, reviewed leave requests, payroll run totals/lines and a link to the existing source document/journal root. Reporting reads posted invoice and stock source data; stock remains grouped by item base unit. No employee/payroll data was seeded, no existing balances or posting history changed, and no database migration was run. The standalone SQL mirror is `database/sql/2026_12_06_hr_payroll_foundation.sql`.
+
+The initial implementation was a read-only foundation and was superseded later the same day by the operational HR follow-up directly above. Reporting currently includes date-filtered posted invoice totals, confirmed payroll totals and current stock only. The initial Artisan check used PHP 8.2.12 and could not run; later HR route/view checks used PHP 8.4.9. See [HR & Reporting](HR_REPORTING.md).
+
 # Project state and phase completion reports
 
 ## Transaction PDF contact and address follow-up (2026-12-03)

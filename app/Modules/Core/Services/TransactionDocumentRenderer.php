@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 
 class TransactionDocumentRenderer
 {
-    public function render(array $data, bool $printable)
+    public function render(array $data, bool $printable, bool $inline = false)
     {
         $document = $data['document'];
         $data['companyContacts'] = CompanySetting::query()->where('setting_key', 'company.invoice_contacts')->first()?->value_json['contacts'] ?? [];
@@ -38,7 +38,7 @@ class TransactionDocumentRenderer
         $filename = Str::slug($data['title']).'-'.($document->number ? Str::slug($document->number) : 'draft-'.$document->id).'.pdf';
 
         return response($pdf->output(), 200, [
-            'Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'Content-Type' => 'application/pdf', 'Content-Disposition' => ($inline ? 'inline' : 'attachment').'; filename="'.$filename.'"',
             'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
         ]);
     }

@@ -8,6 +8,7 @@ use App\Models\BankReconciliation;
 use App\Models\BankReconciliationMatch;
 use App\Models\BankStatement;
 use App\Models\BankStatementLine;
+use App\Models\DirectSupplierBill;
 use App\Models\Document;
 use App\Models\JournalLine;
 use App\Models\LedgerAccount;
@@ -75,7 +76,11 @@ class FinanceController extends Controller
 
     public function pdf(Request $request, Document $document, FinanceDocument $source, TransactionDocumentRenderer $renderer)
     {
-        return $renderer->render($source->data($document), $request->route('format') === 'print');
+        $data = $source->data($document);
+        $format = $request->route('format');
+        abort_if($format === 'pdf-view' && $document->type->code !== 'finance_direct_supplier_bill', 404);
+
+        return $renderer->render($data, $format === 'print', inline: $format === 'pdf-view');
     }
 
     public function index(Request $request)
@@ -143,7 +148,11 @@ class FinanceController extends Controller
             $directVendorSummary = app(\App\Modules\Accounting\Services\DirectVendorBilling::class)->summary($document);
         }
 
-        return view('module.accounting::finance.show', compact('document', 'allocations', 'reconciliation', 'matches', 'directVendorBill', 'directVendorSummary'));
+        $directSupplierBill = $document->type->code === 'finance_direct_supplier_bill'
+            ? DirectSupplierBill::with('supplier.party', 'lines', 'replacedBill.document', 'replacement.document')->findOrFail($document->id)
+            : null;
+
+        return view('module.accounting::finance.show', compact('document', 'allocations', 'reconciliation', 'matches', 'directVendorBill', 'directVendorSummary', 'directSupplierBill'));
     }
 
     public function accounts(Request $request)

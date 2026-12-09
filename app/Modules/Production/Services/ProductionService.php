@@ -427,7 +427,7 @@ class ProductionService
             }
             $fifo = $this->stock->plan($p->id, $qty, $doc->document_date->format('Y-m-d'));
             $this->progress->assertWipOrigin(array_map(fn ($entry) => $entry[0]->id, $fifo), $batch->document_id, $plan?->id);
-            $movement = $this->stock->movement($doc, $p->id, D::negative($qty), 'production');
+            $movement = $this->stock->movement($actor, $doc, $p->id, D::negative($qty), 'production');
             $allocations = [];
             $cost = '0.0000';
             foreach ($fifo as [$layer,$take]) {
@@ -480,7 +480,7 @@ class ProductionService
                 }
                 $remaining = bcsub($remaining, $amount, 4);
             }
-            $movement = $this->stock->movement($doc, $p->id, $qty, 'production');
+            $movement = $this->stock->movement($actor, $doc, $p->id, $qty, 'production');
             $layer = $this->stock->receipt($doc, $movement, $qty, $amount);
             $outLayers[$out->id] = ['layer' => $layer, 'amount' => $amount, 'fraction' => $out->cost_allocation_fraction];
             $out->update(['stock_movement_id' => $movement->id]);

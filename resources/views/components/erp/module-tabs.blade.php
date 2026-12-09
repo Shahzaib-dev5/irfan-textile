@@ -11,11 +11,16 @@ $modules = [
     'finished-goods' => ['Finished goods', 'finished-goods.index', [], 'finished-goods.view'],
     'sales' => ['Sales', 'sales.index', [], 'sales.documents.view'],
     'finance' => ['Finance', 'finance.index', [], 'accounting.finance.view'],
+    'hr-payroll' => $user->hasPermissionTo('hr-payroll.view')
+        ? ['HR & Payroll', 'hr-payroll.index', [], 'hr-payroll.view']
+        : ['HR & Payroll', 'hr-payroll.payroll', [], 'hr-payroll.payroll.view'],
+    'reporting' => ['Reporting', 'reporting.index', [], 'reporting.view'],
 ];
 $patterns = [
     'catalog' => 'catalog.*', 'inventory' => 'inventory.*', 'warehouses' => 'warehouses.*',
     'parties' => 'parties.*', 'purchasing' => 'purchasing.*', 'processing' => 'processing.*',
     'production' => 'production.*', 'finished-goods' => 'finished-goods.*', 'sales' => 'sales.*', 'finance' => 'finance.*',
+    'hr-payroll' => 'hr-payroll.*', 'reporting' => 'reporting.*',
 ];
 $activeModule = null;
 foreach ($patterns as $key => $pattern) {
@@ -107,6 +112,14 @@ $catalogPrimary = collect(App\Modules\Catalog\Services\CatalogWorkspace::SCREENS
     ->reject(fn ($screen, $key) => in_array($key, ['categories', 'units', 'designs', 'colors'], true))
     ->map(fn ($screen, $key) => $leaf($screen['title'], 'catalog.index', ['master' => $key], 'catalog.masters.view'))->values()->all();
 $nestedModuleMenus = [
+    'hr-payroll' => [
+        $leaf('Employees', 'hr-payroll.index', [], 'hr-payroll.view'),
+        $leaf('Add employee', 'hr-payroll.employees.create', [], 'hr-payroll.manage'),
+        $leaf('Attendance', 'hr-payroll.attendance', [], 'hr-payroll.view'),
+        $leaf('Leave requests', 'hr-payroll.leave', [], 'hr-payroll.view'),
+        $leaf('Payroll', 'hr-payroll.payroll', [], 'hr-payroll.payroll.view'),
+    ],
+    'reporting' => [$leaf('Business reports', 'reporting.index', [], 'reporting.view')],
     'catalog' => array_merge($catalogPrimary, [
         $leaf('Collections / seasons', 'catalog.collections', [], 'catalog.masters.view'),
         $group('Textile settings', [
@@ -128,10 +141,10 @@ $nestedModuleMenus = [
         $leaf('Stock with vendors', 'processing.custody', [], 'processing.documents.view'),
         $group('Reports & payables', [$leaf('Reports', 'processing.reports', [], 'processing.documents.view'), $leaf('Payables', 'processing.payables', [], 'processing.documents.view')]),
     ],
-    'sales' => array_merge([$leaf('Direct sale', 'sales.direct-sale.create', [], 'sales.documents.manage')], collect(['order' => 'Sale orders', 'dispatch' => 'Sale dispatch', 'invoice' => 'Sale invoices', 'return' => 'Sale returns', 'credit' => 'Return credit notes'])->map(fn ($label, $kind) => $leaf($label, 'sales.index', ['kind' => $kind], 'sales.documents.view'))->values()->all(), [$leaf('Availability', 'sales.availability', [], 'sales.documents.view')]),
+    'sales' => array_merge([$leaf('Direct sale', 'sales.direct-sale.create', [], 'sales.documents.manage'), $leaf('Sell warehouse stock', 'sales.create', ['kind' => 'dispatch', 'direct' => 1], 'sales.documents.manage')], collect(['order' => 'Sale orders', 'dispatch' => 'Sale dispatch', 'invoice' => 'Sale invoices', 'return' => 'Sale returns', 'credit' => 'Return credit notes'])->map(fn ($label, $kind) => $leaf($label, 'sales.index', ['kind' => $kind], 'sales.documents.view'))->values()->all(), [$leaf('Availability', 'sales.availability', [], 'sales.documents.view')]),
     'finance' => [
         $group('Voucher', [$leaf('Company expense voucher', 'finance.expenses.create', [], 'accounting.finance.post'), $leaf('Cash payable voucher', 'finance.create', ['kind' => 'payment'], 'accounting.finance.post'), $leaf('Cash receipt voucher', 'finance.create', ['kind' => 'receipt'], 'accounting.finance.post')]),
-        $group('Textile bill', [$leaf('Supplier bill', 'purchasing.bills.index', [], 'purchasing.documents.view'), $leaf('Vendor bill', 'processing.bills.index', [], 'processing.documents.view'), $leaf('Direct Vendor Bill', 'finance.direct-vendor-bills.index', [], 'accounting.finance.view')]),
+        $group('Textile bill', [$leaf('Supplier bill', 'purchasing.bills.index', [], 'purchasing.documents.view'), $leaf('Direct Supplier Bill', 'finance.direct-supplier-bills.index', [], 'accounting.finance.view'), $leaf('Vendor bill', 'processing.bills.index', [], 'processing.documents.view'), $leaf('Direct Vendor Bill', 'finance.direct-vendor-bills.index', [], 'accounting.finance.view')]),
         $leaf('General ledger statement', 'finance.report', ['report' => 'ledger'], 'accounting.finance.view'), $leaf('General ledger journal', 'finance.index', [], 'accounting.finance.view'),
         $leaf('Unpaid bills', 'finance.report', ['report' => 'open'], 'accounting.finance.view'), $leaf('Accounts & cash/bank', 'finance.accounts', [], 'accounting.finance.view'),
     ],

@@ -57,4 +57,24 @@ class Document extends InventoryRecord
     {
         return $this->hasOne(JournalEntry::class);
     }
+
+    public function salesDispatch(): HasOne
+    {
+        return $this->hasOne(SalesDispatch::class);
+    }
+
+    public function salesReturn(): HasOne
+    {
+        return $this->hasOne(SalesReturn::class);
+    }
+
+    public function salesInvoice(): HasOne
+    {
+        return $this->hasOne(SalesInvoice::class);
+    }
+
+    public function salesCreditNote(): HasOne
+    {
+        return $this->hasOne(SalesCreditNote::class);
+    }
 }

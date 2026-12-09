@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Accounting\Http\Controllers\DirectSupplierBillController;
 use App\Modules\Accounting\Http\Controllers\DirectVendorBillController;
 use App\Modules\Accounting\Http\Controllers\FinanceController;
 use App\Modules\Accounting\Http\Controllers\FinancialCalendarController;
@@ -23,12 +24,20 @@ Route::middleware(['auth', 'active.user', 'permission:accounting.finance.view'])
     Route::get('/direct-vendor-bills', [DirectVendorBillController::class, 'index'])->name('direct-vendor-bills.index');
     Route::get('/direct-vendor-bills/create', [DirectVendorBillController::class, 'create'])->middleware('permission:accounting.finance.post')->name('direct-vendor-bills.create');
     Route::post('/direct-vendor-bills', [DirectVendorBillController::class, 'store'])->middleware('permission:accounting.finance.post')->name('direct-vendor-bills.store');
+    Route::prefix('direct-supplier-bills')->name('direct-supplier-bills.')->controller(DirectSupplierBillController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/create', 'create')->middleware('permission:accounting.finance.post')->name('create');
+        Route::post('/', 'store')->middleware('permission:accounting.finance.post')->name('store');
+        Route::get('/{bill}/edit', 'edit')->middleware(['permission:accounting.finance.post', 'permission:accounting.finance.reverse'])->name('edit');
+        Route::patch('/{bill}', 'update')->middleware(['permission:accounting.finance.post', 'permission:accounting.finance.reverse'])->name('update');
+        Route::delete('/{bill}', 'destroy')->middleware('permission:accounting.finance.reverse')->name('destroy');
+    });
     Route::get('/supplier-credits', [$c, 'supplierCredit'])->middleware('permission:accounting.finance.post')->name('supplier-credit');
     Route::post('/supplier-credits', [$c, 'supplierCreditStore'])->middleware('permission:accounting.finance.post')->name('supplier-credit.store');
     Route::get('/create', [$c, 'create'])->name('create');
     Route::post('/documents', [$c, 'store'])->name('store');
     Route::get('/documents/{document}', [$c, 'show'])->name('show');
-    Route::get('/documents/{document}/{format}', [$c, 'pdf'])->whereIn('format', ['pdf', 'print'])->name('document');
+    Route::get('/documents/{document}/{format}', [$c, 'pdf'])->whereIn('format', ['pdf', 'pdf-view', 'print'])->name('document');
     Route::get('/accounts', [$c, 'accounts'])->name('accounts');
     Route::post('/accounts', [$c, 'accountSave'])->middleware('permission:accounting.finance.configure')->name('accounts.save');
     Route::post('/banks', [$c, 'bankSave'])->middleware('permission:accounting.finance.configure')->name('banks.save');

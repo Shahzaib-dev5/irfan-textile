@@ -6,6 +6,7 @@ use App\Models\BankAccount;
 use App\Models\BankReconciliation;
 use App\Models\BankReconciliationMatch;
 use App\Models\Company;
+use App\Models\DirectSupplierBill;
 use App\Models\DirectVendorBill;
 use App\Models\Document;
 use App\Models\LedgerAccount;
@@ -26,6 +27,9 @@ class FinanceDocument
         $document->load('journal.lines.account', 'journal.lines.party', 'type');
         if ($document->type->code === 'finance_direct_vendor_bill') {
             return $this->directVendorBill($document);
+        }
+        if ($document->type->code === 'finance_direct_supplier_bill') {
+            return $this->directSupplierBill($document);
         }
         $columns = ['Account', 'Party / description', 'Debit PKR', 'Credit PKR'];
         $rows = [];
@@ -61,6 +65,30 @@ class FinanceDocument
         }
 
         return ['document' => $document, 'module' => 'accounting', 'kind' => 'finance', 'company' => Company::find(1), 'logo' => app(TransactionDocument::class)->logo(), 'title' => FinanceVoucherLabel::forCode($document->type->code, $document->type->name), 'meta' => $meta, 'columns' => $columns, 'rows' => $rows, 'total' => $total, 'notes' => ($document->journal?->description ?? $document->reason ?? 'Allocation / reconciliation evidence.').' | Journal debit total equals credit total. No payment is implied by an invoice alone.'];
+    }
+
+    private function directSupplierBill(Document $document): array
+    {
+        $bill = DirectSupplierBill::with('supplier.party', 'lines', 'replacedBill.document', 'replacement.document')->findOrFail($document->id);
+
+        return [
+            'document' => $document, 'module' => 'accounting', 'kind' => 'direct_supplier_bill',
+            'company' => Company::find(1), 'logo' => app(TransactionDocument::class)->logo(), 'title' => 'Direct Supplier Bill',
+            'meta' => [
+                'Supplier' => $bill->supplier->party->legal_name,
+                'Bill date' => $document->document_date->format('d M Y'),
+                'Supplier reference' => $bill->reference,
+                'Replaces' => $bill->replacedBill?->document->number,
+                'Replaced by' => $bill->replacement?->document->number,
+            ],
+            'columns' => ['Product', 'Quantity', 'Rate PKR', 'Discount PKR', 'Net PKR'],
+            'rows' => $bill->lines->map(fn ($line) => [
+                $line->product, rtrim(rtrim($line->quantity, '0'), '.').' '.$line->unit_code,
+                rtrim(rtrim($line->unit_price_pkr, '0'), '.'), $line->discount_pkr, $line->net_pkr,
+            ])->all(),
+            'total' => $bill->total_pkr,
+            'notes' => $document->status === 'reversed' ? $document->reason : null,
+        ];
     }
 
     private function directVendorBill(Document $document): array

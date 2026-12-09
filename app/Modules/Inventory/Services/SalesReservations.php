@@ -8,6 +8,7 @@ use App\Models\StockPosition;
 use App\Models\StockReservation;
 use App\Modules\Core\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
+use App\Modules\Warehouses\Services\WarehouseAccess;
 
 /** Inventory boundary for commercial reservations. Caller holds the company transaction mutex. */
 class SalesReservations
@@ -59,6 +60,7 @@ class SalesReservations
     public function release(int $actor, Document $doc, ?int $line, string $reason): void
     {
         foreach ($this->active($doc->id)->when($line, fn ($q) => $q->where('sales_order_line_id', $line))->orderBy('stock_position_id')->lockForUpdate()->get() as $r) {
+            WarehouseAccess::assertWarehouse($actor, $r->position->location->warehouse_id);
             $this->ledger->checkProjection($r->stock_position_id);
             $before = $r->toArray();
             $r->update(['released_quantity' => bcsub($r->quantity, $r->fulfilled_quantity, 6)]);

@@ -5,6 +5,7 @@ namespace App\Modules\Identity\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\AccessRole;
 use App\Models\Permission;
+use App\Models\Warehouse;
 use App\Modules\Identity\Http\Requests\StoreAccessRoleRequest;
 use App\Modules\Identity\Http\Requests\UpdateAccessRoleRequest;
 use App\Modules\Identity\Services\AccessRoleService;
@@ -52,6 +53,7 @@ class AccessRolesController extends Controller
     {
         return view('module.identity::roles.form', ['role' => $role, 'title' => $title,
             'permissions' => Permission::query()->orderBy('module_code')->orderBy('code')->get()->groupBy('module_code'),
-            'selected' => $selectedPermissions->pluck('id')->all()]);
+            'selected' => $selectedPermissions->pluck('id')->all(),
+            'warehouseChoices' => auth()->user()->hasRole('super-admin') ? Warehouse::orderBy('name')->get() : null]);
     }
 }

@@ -62,4 +62,4 @@ return [
     'processing.vendor.manage' => ['module' => 'processing', 'description' => 'Manage vendor roles, capabilities and rates'],
     'sales.customer.view' => ['module' => 'sales', 'description' => 'View customer parties and profiles'],
     'sales.customer.manage' => ['module' => 'sales', 'description' => 'Create, update and deactivate customer roles'],
-];
+] + require __DIR__.'/hr_reporting_permissions.php';

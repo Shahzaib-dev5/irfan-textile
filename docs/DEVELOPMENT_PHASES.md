@@ -188,10 +188,10 @@ Phase 7 implements supplier orders/approval, partial GRNs, returns, exact-cost
 stock bill matching/AP sources and history/printing.
 Phase 8 implements configurable processing routes/jobs, custody, partial returns,
 loss costing and matched contractor AP sources. Stop after Phase 8 for review.
-Possible subsequent phases include production/finished goods;
-sales; HR/payroll; reporting and deployment hardening. These are planning topics,
-not permission to proceed. The user must explicitly request each phase and its
-scope. Resolve the company/accountant policy gates in
+This section is a historical roadmap; later approved follow-ups implemented
+production/finished goods and the HR/payroll workflows. HR/payroll and Reporting
+status is documented in [HR_REPORTING.md](HR_REPORTING.md). Deployment hardening
+remains future work. Resolve the company/accountant policy gates in
 [DATABASE_DECISIONS](DATABASE_DECISIONS.md) before implementing the affected
 posting workflows.
 

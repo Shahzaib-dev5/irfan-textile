@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Warehouse;
 use App\Modules\Warehouses\Http\Requests\SaveWarehouseRequest;
 use App\Modules\Warehouses\Services\WarehouseService;
+use App\Modules\Warehouses\Services\WarehouseAccess;
 use Illuminate\Http\Request;
 
 class WarehouseController extends Controller
@@ -13,7 +14,7 @@ class WarehouseController extends Controller
     public function index(Request $request)
     {
         $this->authorize('viewAny', Warehouse::class);
-        $warehouses = Warehouse::orderBy('name')->paginate(20);
+        $warehouses = WarehouseAccess::restrict(Warehouse::query(), 'warehouses.id')->orderBy('name')->paginate(20);
 
         return view('module.warehouses::index', compact('warehouses'));
     }
@@ -22,7 +23,7 @@ class WarehouseController extends Controller
     {
         $this->authorize('create', Warehouse::class);
         abort_if($request->boolean('location'), 404);
-        $entry = $record ? Warehouse::findOrFail($record) : new Warehouse(['is_active' => true]);
+        $entry = $record ? WarehouseAccess::restrict(Warehouse::query(), 'warehouses.id')->findOrFail($record) : new Warehouse(['is_active' => true]);
 
         return view('module.warehouses::form', compact('entry'));
     }

@@ -14,3 +14,22 @@ test('latest search wins when requests complete out of order',async()=>{
  const oldFetch=globalThis.fetch;let resolveFirst;globalThis.fetch=async(url)=>url.includes('first')?new Promise(r=>{resolveFirst=r;}):{ok:true,json:async()=>[{id:2}]};
  try {const f=salesForm([],[],[],'/sales/items');f.query='first';const first=f.search();f.query='second';await f.search();resolveFirst({ok:true,json:async()=>[{id:1}]});await first;assert.deepEqual(f.results,[{id:2}]);} finally {globalThis.fetch=oldFetch;}
 });
+
+test('warehouse stock sales filter products and clear a lot when its warehouse changes', () => {
+    const form = salesForm([], [{id: 7, item_id: 7}, {id: 8, item_id: 8}], [
+        {id: 1, item_id: 7, warehouse_id: 10, available: '2.000000'},
+        {id: 2, item_id: 8, warehouse_id: 20, available: '5.000000'},
+        {id: 3, item_id: 7, warehouse_id: 20, available: '0.000000'},
+    ], '', '10', true);
+    form.init();
+    const row = form.lines[0];
+    row.item_id = '7';
+    row.stock_position_id = '1';
+    assert.deepEqual(form.visibleSources().map(source => source.id), [7]);
+    assert.deepEqual(form.positionsFor(row).map(position => position.id), [1]);
+
+    form.setWarehouse('20');
+    assert.deepEqual(form.visibleSources().map(source => source.id), [8]);
+    assert.equal(row.item_id, '');
+    assert.equal(row.stock_position_id, '');
+});

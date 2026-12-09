@@ -7,7 +7,8 @@ schema migration, data reset or backup restoration is part of this correction.
 
 ## Current behavior
 
-- `/warehouses`: lists all warehouses, with Add warehouse and Edit actions.
+- `/warehouses`: lists accessible warehouses, with Add warehouse and Edit actions
+  for warehouse managers.
 - Existing create/edit/save routes accept unique code, name, address and status.
   Deactivation rejects warehouses with stock. Location-management requests are denied.
 - Each new warehouse automatically receives one internal ledger location. Existing
@@ -69,3 +70,29 @@ Existing installations with multiple old internal locations retain those identit
 for history; new receipt choices expose one default per warehouse. A dedicated data
 consolidation of such legacy records is not included. Exact MySQL 8.4 and concurrency
 stress remain unverified; local checks use PHP 8.4.9 and MariaDB.
+
+## Assign warehouses to users
+
+For role-wide access, open **Permissions**, load the role, tick the warehouses,
+and save warehouse permissions. The same checkboxes appear on the role edit
+form. A role with an explicit warehouse selection overrides individual user
+assignments. Users with multiple active explicitly scoped roles get the
+warehouses selected across those roles. Clearing a role's selections in
+selected-warehouse mode grants that role no warehouses. The system
+administrator role always sees every warehouse.
+
+A system administrator can open **Users → Edit user → Warehouse access** and
+check each warehouse the user needs. The user also needs the role permissions
+for Inventory, Sales or another operational module. System administrators
+have access to all warehouses. Existing users start with the existing
+warehouses assigned to preserve access during deployment. New users and new
+warehouses require explicit assignment for non-admin access.
+
+Inventory stock, totals, movements and stock documents respect warehouse
+assignments. In **Sales → Sell warehouse stock**, the selected warehouse limits
+the listed products and lots. The server checks the real warehouse of the
+position on dispatch, including manual submissions and drafts confirmed later.
+Transfers require access to both warehouses. Stock postings in other modules
+also check physical warehouse assignments. Vendor custody is managed by the
+Processing workflow. Company-wide Finance and historical documents in other
+modules continue to use their existing module permissions.

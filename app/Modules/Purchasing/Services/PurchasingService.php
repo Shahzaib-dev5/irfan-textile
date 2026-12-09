@@ -543,9 +543,9 @@ class PurchasingService
                     $this->item($line->item_id);
                 }
             } elseif ($kind === 'receipt') {
-                $positions = $this->postReceipt($doc, $header);
+                $positions = $this->postReceipt($actor, $doc, $header);
             } elseif ($kind === 'return') {
-                $positions = $this->postReturn($doc, $header);
+                $positions = $this->postReturn($actor, $doc, $header);
             } else {
                 $this->postBill($doc, $header, $supplier);
             }
@@ -559,7 +559,7 @@ class PurchasingService
         });
     }
 
-    private function postReceipt(Document $doc, GoodsReceipt $header): array
+    private function postReceipt(int $actor, Document $doc, GoodsReceipt $header): array
     {
         $this->warehouse($header->warehouse_id);
         $positions = [];
@@ -582,7 +582,7 @@ class PurchasingService
             if ($position->lot->origin_document_id !== $doc->id || $position->lot->item_id !== $line->item_id || $position->movements()->exists() || $position->location->warehouse_id !== $header->warehouse_id) {
                 Guard::fail('Receipt lot/position is not an unused, matching source identity.');
             }
-            $movement = $this->stock->movement($doc, $position->id, $line->accepted_base_quantity, 'purchase_receipt');
+            $movement = $this->stock->movement($actor, $doc, $position->id, $line->accepted_base_quantity, 'purchase_receipt');
             $this->stock->receipt($doc, $movement, $line->accepted_base_quantity, $line->provisional_value);
             $line->update(['stock_movement_id' => $movement->id]);
             $positions[] = $position->id;
@@ -593,7 +593,7 @@ class PurchasingService
         return $positions;
     }
 
-    private function postReturn(Document $doc, PurchaseReturn $header): array
+    private function postReturn(int $actor, Document $doc, PurchaseReturn $header): array
     {
         $this->warehouse($header->warehouse_id);
         $positions = [];
@@ -635,7 +635,7 @@ class PurchasingService
             $unbilled = bcsub($line->base_quantity, $billed, 6);
             $relief = $this->returnRelief($receipt, $history, $matched, $unbilled);
             $current[$receipt->id] = ['billed' => bcadd($history['billed'], $billed, 6), 'unbilled' => bcadd($history['unbilled'], $unbilled, 6), 'value' => bcadd($history['value'], $relief, 4)];
-            $out = $this->stock->movement($doc, $position->id, D::negative($line->base_quantity), 'purchase_return');
+            $out = $this->stock->movement($actor, $doc, $position->id, D::negative($line->base_quantity), 'purchase_return');
             $cost = '0';
             $billedCost = '0';
             $billedShare = bcdiv($billed, $line->base_quantity, 10);
@@ -686,6 +686,9 @@ class PurchasingService
     private function postBill(Document $doc, PurchaseInvoice $header, PartyRole $supplier): void
     {
         $this->duplicateBill($supplier->party_id, $header->supplier_invoice_number, $doc->id);
+        if (\App\Modules\Accounting\Services\DirectSupplierBilling::hasPostedReference($supplier->id, $header->supplier_invoice_number)) {
+            Guard::fail('This supplier invoice reference is already recorded on a direct supplier bill.');
+        }
         $used = [];
         $usedValue = [];
         $total = '0';

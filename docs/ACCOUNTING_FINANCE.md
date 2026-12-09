@@ -235,6 +235,40 @@ Processing vendor bills screens according to the user's module permissions.
 The bill list shortcuts are grouped in Finance. The source receipt pages still
 offer their matched bill creation actions.
 
+### Direct Supplier Bill
+
+Use **Finance > Textile bill > Direct Supplier Bill** to enter earlier textile
+purchases that still need to be recorded in the ERP. Select an active supplier,
+enter the original bill date, and add one or more free-text product lines.
+Choose meters, pieces or suits, with whole quantities for pieces and suits.
+Enter a PKR rate per unit and any line discount in PKR. The supplier invoice
+reference is optional. When supplied, it is checked against posted direct and
+receipt-matched bills for the same supplier role.
+
+Confirmation debits Direct textile purchases (5124) and credits supplier
+payable. The net amount appears in the supplier ledger and open payables.
+This entry assumes the purchase is to be expensed on the selected date and the
+full net bill is due on that date. Use Finance payments for actual historic
+payments that also need recording. Stock, item definitions and GRNI are outside
+this workflow. The bill list and detail offer **View PDF** in a new tab and
+separate download controls. The detail also links to the supplier ledger.
+
+Edit reverses the prior version and posts the replacement atomically. Delete
+posts a reversal. The original bill, lines and PDF remain in the audit record.
+Both actions default to the original bill date for the correction, with a
+different open-period correction date available when needed. A reversal date
+must be on or after the original bill date and applicable settlement history.
+Corrections release allocations and preserve payment vouchers so recorded
+payments can be applied again. Closing an accounting period protects
+historical postings. New bills and replacements
+require an open period for the selected bill date.
+
+Migration `2026_12_09_000001_add_direct_supplier_bills.php` adds
+`direct_supplier_bills`, `direct_supplier_bill_lines`, the DSB numbering type
+and account 5124 with its posting mapping. It preserves existing rows and runs
+forward only. Finance view opens the list, detail and PDF. Posting permits
+creation, posting plus reversal permits edits, and reversal permits deletion.
+
 ### Direct Vendor Bill
 
 **Finance > Textile bill > Direct Vendor Bill** lists bills for services

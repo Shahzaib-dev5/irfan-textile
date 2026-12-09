@@ -4,6 +4,7 @@
     $user = auth()->user();
     $links = collect([
         ['Supplier bill', 'purchasing.bills.index', 'purchasing.documents.view'],
+        ['Direct Supplier Bill', 'finance.direct-supplier-bills.index', 'accounting.finance.view'],
         ['Vendor bill', 'processing.bills.index', 'processing.documents.view'],
         ['Direct Vendor Bill', 'finance.direct-vendor-bills.index', 'accounting.finance.view'],
     ])->filter(fn ($link) => $user->hasPermissionTo($link[2]));

@@ -23,6 +23,7 @@ use App\Modules\Inventory\Services\DirectFabricPurchase;
 use App\Modules\Inventory\Services\InventoryInquiry;
 use App\Modules\Inventory\Services\InventoryService;
 use App\Modules\Inventory\Services\PurchaseMeasurement;
+use App\Modules\Warehouses\Services\WarehouseAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -35,7 +36,7 @@ class InventoryController extends Controller
         $positions = $inquiry->positions($filters);
         $summary = $inquiry->availabilitySummary($filters);
         $itemGroups = $inquiry->itemBreakdown($filters);
-        $warehouses = Warehouse::orderBy('name')->get();
+        $warehouses = WarehouseAccess::restrict(Warehouse::query(), 'warehouses.id')->orderBy('name')->get();
 
         return view('module.inventory::stock', compact('positions', 'warehouses', 'summary', 'itemGroups'));
     }
@@ -47,7 +48,7 @@ class InventoryController extends Controller
         $items = Item::with('baseUnit', 'textileDefinition')->whereIn('item_type', PurchaseMeasurement::TYPES)->where('is_stocked', true)->where('is_active', true)->orderBy('id')->get()->unique(fn ($item) => $item->textile_definition_id ? 'definition-'.$item->textile_definition_id : 'item-'.$item->id)->values();
         $units = Unit::where('is_active', true)->where('dimension', '<>', 'service')->whereNotIn('code', ['SUIT', 'PACK', 'ROLL'])->orderBy('name')->get();
         $suppliers = PartyRole::with('party')->where('is_active', true)->whereHas('type', fn ($q) => $q->where('code', 'supplier'))->whereHas('supplierProfile')->get()->sortBy('party.legal_name');
-        $locations = WarehouseLocation::with('warehouse')->where('is_active', true)->whereIn('location_type', ['internal', 'quarantine'])->whereHas('warehouse', fn ($q) => $q->where('is_active', true))->get();
+        $locations = WarehouseAccess::restrict(WarehouseLocation::query(), 'warehouse_locations.warehouse_id')->with('warehouse')->where('is_active', true)->whereIn('location_type', ['internal', 'quarantine'])->whereHas('warehouse', fn ($q) => $q->where('is_active', true))->get();
         $categories = ItemCategory::where('is_active', true)->orderBy('name')->get();
         $banks = $request->user()->hasPermissionTo('accounting.finance.post')
             ? BankAccount::where('is_active', true)->with('ledgerAccount')->orderBy('name')->get()
@@ -67,7 +68,7 @@ class InventoryController extends Controller
     public function documents(Request $request)
     {
         $this->authorize('viewAny', Document::class);
-        $documents = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'inventory'))->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))->when($request->filled('q'), fn ($q) => $q->where('number', 'like', '%'.$request->string('q').'%'))->latest('id')->paginate(25)->withQueryString();
+        $documents = WarehouseAccess::documents(Document::query())->with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'inventory'))->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))->when($request->filled('q'), fn ($q) => $q->where('number', 'like', '%'.$request->string('q').'%'))->latest('id')->paginate(25)->withQueryString();
         $summaries = app(TransactionListSummary::class)->forDocuments($documents);
 
         return view('module.inventory::documents', compact('documents', 'summaries'));
@@ -79,12 +80,13 @@ class InventoryController extends Controller
         $document ??= new Document;
         if ($document->exists) {
             abort_unless($document->type->module_code === 'inventory', 404);
+            WarehouseAccess::assertDocument(auth()->id(), $document);
         }
         $kind = $document->exists ? ($document->transfer ? 'transfer' : 'adjustment') : ($request->query('kind') === 'transfer' ? 'transfer' : 'adjustment');
         abort_if($kind === 'transfer' && ! $request->user()->hasPermissionTo('inventory.post'), 403);
         $items = Item::with('baseUnit')->where('is_stocked', true)->where('is_active', true)->orderBy('sku')->get();
-        $locations = WarehouseLocation::with('warehouse')->where('is_active', true)->orderBy('warehouse_id')->orderBy('code')->get();
-        $positions = StockPosition::with(['lot.item.baseUnit', 'roll', 'location.warehouse'])->orderBy('id')->get();
+        $locations = WarehouseAccess::restrict(WarehouseLocation::query(), 'warehouse_locations.warehouse_id')->with('warehouse')->where('is_active', true)->orderBy('warehouse_id')->orderBy('code')->get();
+        $positions = WarehouseAccess::atLocation(StockPosition::query())->with(['lot.item.baseUnit', 'roll', 'location.warehouse'])->orderBy('id')->get();
 
         return view('module.inventory::form', compact('document', 'kind', 'items', 'locations', 'positions'));
     }
@@ -103,6 +105,7 @@ class InventoryController extends Controller
     public function show(Document $document)
     {
         abort_unless($document->type->module_code === 'inventory', 404);
+        WarehouseAccess::assertDocument(auth()->id(), $document);
         $this->authorize('viewAny', Document::class);
         $document->load(['type', 'adjustment.lines.position.lot.item', 'adjustment.lines.position.location', 'transfer.lines.source.lot.item', 'transfer.lines.source.location', 'transfer.lines.destination.location', 'movements.position.lot.item', 'movements.position.location', 'events', 'journal.lines.account']);
         if ($document->type->code === 'fabric_cutting') {
@@ -130,14 +133,16 @@ class InventoryController extends Controller
     {
         $this->authorize('viewAny', Document::class);
         $data = $request->validate(['position_id' => 'nullable|integer|exists:stock_positions,id', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from']);
-        $movements = StockMovement::with(['document.type', 'position.lot.item.baseUnit', 'position.location.warehouse', 'position.roll'])->when($data['position_id'] ?? null, fn ($q, $id) => $q->where('stock_position_id', $id))->when($data['from'] ?? null, fn ($q, $date) => $q->whereHas('document', fn ($d) => $d->whereDate('document_date', '>=', $date)))->when($data['to'] ?? null, fn ($q, $date) => $q->whereHas('document', fn ($d) => $d->whereDate('document_date', '<=', $date)))->latest('id')->paginate(50)->withQueryString();
+        $movements = WarehouseAccess::atLocation(StockMovement::query(), 'position.location')->with(['document.type', 'position.lot.item.baseUnit', 'position.location.warehouse', 'position.roll'])->when($data['position_id'] ?? null, fn ($q, $id) => $q->where('stock_position_id', $id))->when($data['from'] ?? null, fn ($q, $date) => $q->whereHas('document', fn ($d) => $d->whereDate('document_date', '>=', $date)))->when($data['to'] ?? null, fn ($q, $date) => $q->whereHas('document', fn ($d) => $d->whereDate('document_date', '<=', $date)))->latest('id')->paginate(50)->withQueryString();
 
         return view('module.inventory::movements', compact('movements'));
     }
 
-    public function reconcile(InventoryInquiry $inquiry)
+    public function reconcile(Request $request, InventoryInquiry $inquiry)
     {
         $this->authorize('viewAny', Document::class);
+
+        abort_unless(WarehouseAccess::allWarehouses($request->user()), 403);
 
         return view('module.inventory::reconcile', ['differences' => $inquiry->reconciliation()]);
     }
@@ -145,6 +150,7 @@ class InventoryController extends Controller
     public function repair(Request $request, InventoryInquiry $inquiry)
     {
         $data = $request->validate(['reason' => 'required|string|min:5|max:1000']);
+        abort_unless(WarehouseAccess::allWarehouses($request->user()), 403);
         $inquiry->repair($request->user()->id, $data['reason']);
 
         return back()->with('status', 'Projections rebuilt from immutable history.');

@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\Document;
 use App\Models\User;
+use App\Modules\Warehouses\Services\WarehouseAccess;
 
 class SalesPolicy
 {
@@ -14,7 +15,7 @@ class SalesPolicy
 
     public function view(User $u, Document $d): bool
     {
-        return $this->viewAny($u) && $d->type->module_code === 'sales';
+        return $this->viewAny($u) && $d->type->module_code === 'sales' && WarehouseAccess::viewDocument($u, $d);
     }
 
     public function create(User $u): bool

@@ -32,9 +32,8 @@
                 @endif
                 <x-erp.sales-navigation />
                 <x-erp.finance-navigation />
-                @foreach ([ 'HR & Payroll', 'Reporting'] as $module)
-                    <span class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-500"><span class="w-5 text-center text-slate-300">·</span>{{ $module }}<span class="ml-auto rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-400">Soon</span></span>
-                @endforeach
+                @if(auth()->user()?->hasPermissionTo('hr-payroll.view') || auth()->user()?->hasPermissionTo('hr-payroll.payroll.view'))<a href="{{ route(auth()->user()->hasPermissionTo('hr-payroll.view') ? 'hr-payroll.index' : 'hr-payroll.payroll') }}"  class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm {{ request()->routeIs('hr-payroll.*')?'bg-emerald-50 font-semibold text-brand':'text-slate-600 hover:bg-slate-50' }}">HR & Payroll</a>@endif
+                @if(auth()->user()?->hasPermissionTo('reporting.view'))<a href="{{ route('reporting.index') }}" class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm {{ request()->routeIs('reporting.*')?'bg-emerald-50 font-semibold text-brand':'text-slate-600 hover:bg-slate-50' }}">Reporting</a>@endif
                 <p class="px-3 pb-2 pt-7 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">Administration</p>
                 @if(auth()->user()?->hasPermissionTo('identity.users.view'))<a target="_blank" rel="noopener" href="{{ route('identity.users.index') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Users</a>@endif
                 @if(auth()->user()?->hasPermissionTo('identity.roles.view'))<a target="_blank" rel="noopener" href="{{ route('identity.roles.index') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Roles</a>@endif

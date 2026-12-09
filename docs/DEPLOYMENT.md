@@ -12,6 +12,37 @@ The repair preserves existing grants. For a new HR installation, use the
 [corrected foundation SQL](../database/sql/2026_12_06_hr_payroll_foundation.sql)
 or the equivalent Laravel migration.
 
+## Role warehouse permissions (2026-12-09)
+
+After backup, apply `2026_12_09_000003_add_role_warehouse_scope.php` or its
+[phpMyAdmin SQL](../database/sql/2026_12_09_role_warehouse_scope.sql). The
+migration adds the role warehouse mode and the `access_role_warehouse` table.
+Existing roles start in user-assignment mode. In **Permissions**, select a role
+and save its warehouse selection to apply the role scope.
+
+## Warehouse access and Payroll permissions (2026-12-09)
+
+Take a private backup and run
+`2026_12_09_000002_add_warehouse_and_payroll_permissions.php` with the matching
+application code. Use the [standalone SQL](../database/sql/2026_12_09_warehouse_and_payroll_permissions.sql)
+for phpMyAdmin deployment. The migration adds `warehouse_user`, records explicit
+assignments for existing users and warehouses, and copies existing HR grants
+into the corresponding Payroll permissions. Existing stock and payroll
+transactions are preserved. Review warehouse assignments in **Users → Edit user**
+and payroll grants in **Roles → Edit role**.
+
+## Direct Supplier Bills migration (2026-12-09)
+
+After a verified private backup, run the normal forward migrations with the
+matching application code. Migration
+`2026_12_09_000001_add_direct_supplier_bills.php` installs two new tables,
+document type DSB and the Direct textile purchases account 5124. Existing
+documents, journals and stock are preserved. For phpMyAdmin, import the
+[matching SQL](../database/sql/2026_12_09_direct_supplier_bills.sql) as the
+alternative to running this Laravel migration. Apply before using the new
+Finance menu. Check that the applicable accounting year and periods are open before
+entering historical bills. See [Accounting and Finance](ACCOUNTING_FINANCE.md#direct-supplier-bill).
+
 ## Stock-neutral direct sale migration (2026-11-30)
 
 Run `php artisan migrate` with PHP 8.3 or newer. Migration

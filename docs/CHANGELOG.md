@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-09 - Warehouse and Payroll authorization
+
+- Added separate HR and Payroll role checkboxes and per-user warehouse assignments.
+- Applied warehouse access to Inventory, Sales stock selection and stock postings.
+- Added a manual SQL mirror for the assignments and payroll permission migration.
+
+## 2026-12-09 - Direct Supplier Bills
+
+- Added previous supplier bill entry under Finance > Textile bill, with
+  free-text products, meter/piece/suit units, PKR discounts and PDF downloads.
+- Bills post to supplier ledgers and open payables. Edit reverses and replaces
+  the bill, and delete reverses it while preserving the original PDF and history.
+
 ## 2026-12-03 - Transaction PDF contacts and customer address
 
 - Added two optional labelled invoice contacts to Company Settings using the
