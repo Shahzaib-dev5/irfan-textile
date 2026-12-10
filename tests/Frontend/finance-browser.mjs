@@ -1,4 +1,4 @@
-// Build assets first, export with FINANCE_BROWSER_FIXTURES=1 PHPUnit workspace tests, then run this script.
+// Build assets first, export with FINANCE_BROWSER_FIXTURES=1 PHPUnit workspace and DirectSupplierBillTest, then run this script.
 // Uses synthetic test HTML only; never signs in to or writes to the application DB.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -14,6 +14,7 @@ const browser = process.env.FINANCE_BROWSER || [
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
 ].find(existsSync);
+const checksSupplierBill = existsSync(join(fixtures, 'direct-supplier-bill.html'));
 assert.ok(browser, 'Set FINANCE_BROWSER to a compatible Chromium executable.');
 const screens = guidedOnly ? [] : ['overview','accounts','bank','show','supplier-credit','journal','cash_journal','opening','payment','receipt','settlement','reversal','trial','profit','balance','ledger','party','open','reconciliation'];
 for (const kind of [...screens, 'guided-payment', 'guided-receipt']) assert.ok(existsSync(join(fixtures,kind+'.html')), 'Export PHPUnit browser fixtures first: '+kind);
@@ -21,7 +22,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r,ms));
 const server = createServer((req,res) => {
     const pathname = new URL(req.url,'http://127.0.0.1').pathname;
     if (pathname === '/sales/items') { res.writeHead(200,{'content-type':'application/json'});res.end(readFileSync(join(fixtures,'items.json')));return; }
-    const fixture = /^\/(guided-payment|guided-receipt|overview|accounts|bank|show|supplier-credit|journal|cash_journal|opening|payment|receipt|settlement|reversal|trial|profit|balance|ledger|party|open|reconciliation)\.html$/.exec(pathname);
+    const fixture = /^\/(guided-payment|guided-receipt|direct-supplier-bill|overview|accounts|bank|show|supplier-credit|journal|cash_journal|opening|payment|receipt|settlement|reversal|trial|profit|balance|ledger|party|open|reconciliation)\.html$/.exec(pathname);
     if (fixture) {
         const origin='http://127.0.0.1:'+server.address().port;
         const html=readFileSync(join(fixtures,fixture[1]+'.html'),'utf8').replace(/https?:\/\/[^/"\s<>]+/g,origin);
@@ -95,7 +96,20 @@ try {
         await mobile(kind);
     }
     await open('guided-payment');
-    await evaluate(`(()=>{const f=Alpine.$data(document.querySelector('.finance[x-data]'));f.role=f.items.find(i=>i.debit).role;f.chooseRole();f.mode='settlement';f.switchMode();f.credit=f.credits[0].id;f.bill=f.bills[0].id;f.suggest();})()`);
+    const partyQuery = 'document.querySelector(\'input[aria-label="Search parties and roles"]\')';
+    const typeParty = (query) => evaluate(`(()=>{const input=${partyQuery};input.focus();input.value=${query};input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await typeParty(JSON.stringify('zz-no-matching-party-zz'));
+    await waitFor(`${partyQuery}.getAttribute('aria-expanded') === 'true' && !document.querySelector('[role=listbox] [role=option]')`);
+    assert.equal(await evaluate('document.querySelector(\'select[x-model="role"]\').value'), '');
+    const supplierRole = "Alpine.$data(document.querySelector('.finance[x-data]')).items.find(i=>i.debit).role";
+    await typeParty(`[...document.querySelector('select[x-model="role"]').options].find(o=>o.value===${supplierRole}).label.toUpperCase()`);
+    await waitFor("document.querySelectorAll('[role=listbox] [role=option]').length === 1");
+    await evaluate(`${partyQuery}.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))`);
+    await waitFor(`!!${partyQuery}.getAttribute('aria-activedescendant')`);
+    await evaluate(`${partyQuery}.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    await waitFor(`document.querySelector('select[x-model="role"]').value === ${supplierRole}`);
+    assert.equal(await evaluate(`${partyQuery}.name`), '');
+    await evaluate(`(()=>{const f=Alpine.$data(document.querySelector('.finance[x-data]'));f.mode='settlement';f.switchMode();f.credit=f.credits[0].id;f.bill=f.bills[0].id;f.suggest();})()`);
     await pause(200);
     assert.equal(await evaluate("Alpine.$data(document.querySelector('.finance[x-data]')).applied"),'300.0000');
     const payload=await evaluate("Object.fromEntries(new FormData(document.querySelector('.finance form'))) ");
@@ -130,6 +144,24 @@ try {
     assert.ok(!('apply_amount' in paymentPayload));
     assert.ok(!('allocations[0][amount]' in paymentPayload));
     await mobile('guided-payment');
+    if (checksSupplierBill) {
+        await open('direct-supplier-bill');
+        await evaluate("document.documentElement.classList.add('dark-mode')");
+        await evaluate(`(() => {
+            const input = document.querySelector('[aria-label="Search suppliers"]');
+            input.focus();
+            input.value = 'textile SUPPL';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await waitFor("document.querySelector('[role=listbox] [role=option]')?.textContent.includes('Textile supplier')");
+        await evaluate("document.querySelector('[role=listbox] [role=option]').click()");
+        assert.ok(await evaluate(`(() => {
+            const select = document.querySelector('select[name="supplier_party_role_id"]');
+            return select.selectedOptions[0].label.includes('Textile supplier')
+                && new FormData(select.form).get(select.name) === select.value;
+        })()`));
+        await mobile('direct-supplier-bill');
+    }
     await open('guided-receipt');
     await evaluate(`(()=>{const f=Alpine.$data(document.querySelector('.finance[x-data]'));f.role=f.roles.find(r=>r.customer).id;f.chooseRole();})()`);
     await waitFor("document.querySelectorAll('.finance input[type=checkbox]').length === 2");
@@ -151,7 +183,7 @@ try {
     assert.equal(await evaluate("Array.from(document.querySelectorAll('.finance [aria-live] strong')).at(-1).textContent"), '500.00 PKR');
     await mobile('guided-receipt');
     assert.deepEqual(errors,[],'Browser JavaScript errors');
-    console.log(`PASS ${screens.length + 2} Finance fixtures, including guided advance, payment and receipt payloads on desktop and mobile`);
+    console.log(`PASS ${screens.length + 2 + Number(checksSupplierBill)} Finance fixtures, including party search and voucher payloads on desktop and mobile`);
 } catch(error) {
     if(browserLog)console.error(browserLog.slice(-3000));
     throw error;

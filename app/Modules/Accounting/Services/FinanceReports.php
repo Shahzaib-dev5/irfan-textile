@@ -4,6 +4,7 @@ namespace App\Modules\Accounting\Services;
 
 use App\Models\LedgerAccount;
 use App\Models\PartyOpenItem;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 class FinanceReports
@@ -65,7 +66,7 @@ class FinanceReports
         return compact('rows', 'profit');
     }
 
-    public function ledger(string $from, string $to, ?int $account = null, ?int $party = null): array
+    public function ledger(string $from, string $to, ?int $account = null, ?int $party = null, bool $allRows = false): array
     {
         $q = $this->lines($to);
         if ($account) {
@@ -75,25 +76,54 @@ class FinanceReports
             $q->where('l.party_id', $party)->whereIn('a.control_type', ['party_payable', 'party_receivable']);
         }
         $opening = (string) (clone $q)->whereDate('d.document_date', '<', $from)->selectRaw('COALESCE(SUM(l.debit-l.credit),0) as amount')->value('amount');
-        $rows = $q->whereDate('d.document_date', '>=', $from)->select('l.*', 'd.number', 'd.document_date', 'a.code', 'a.name', 'a.control_type')->orderBy('d.document_date')->orderBy('d.id')->orderBy('l.line_no')->paginate(100)->withQueryString();
-        // Running balance includes all preceding pages, not just the visible page.
-        $before = $this->lines($to);
-        if ($account) {
-            $before->where('l.ledger_account_id', $account);
-        }if ($party) {
-            $before->where('l.party_id', $party)->whereIn('a.control_type', ['party_payable', 'party_receivable']);
+        $supplierSummary = $allRows && $party ? $this->supplierSummary(clone $q, $from) : null;
+        if ($supplierSummary) {
+            $supplierSummary['includesCustomerActivity'] = ! $account && (clone $q)->where('a.control_type', 'party_receivable')->exists();
         }
-        $preceding = $before->whereDate('d.document_date', '>=', $from)->orderBy('d.document_date')->orderBy('d.id')->orderBy('l.line_no')->limit(($rows->currentPage() - 1) * 100)->get(['l.debit', 'l.credit']);
+        $q->whereDate('d.document_date', '>=', $from)->orderBy('d.document_date')->orderBy('d.id')->orderBy('l.line_no');
+        $columns = ['l.*', 'd.number', 'd.document_date', 'a.code', 'a.name', 'a.control_type'];
+        $rows = $allRows ? $q->get($columns) : (clone $q)->paginate(100, $columns)->withQueryString();
         $running = $opening;
-        foreach ($preceding as $l) {
-            $running = bcadd($running, bcsub($l->debit, $l->credit, 4), 4);
+        if (! $allRows && $rows->firstItem() > 1) {
+            $running = bcadd($opening, (string) DB::query()->fromSub(
+                (clone $q)->select('l.debit', 'l.credit')->limit($rows->firstItem() - 1),
+                'preceding_lines',
+            )->selectRaw('COALESCE(SUM(debit - credit), 0) AS amount')->value('amount'), 4);
         }
         foreach ($rows as $l) {
             $running = bcadd($running, bcsub($l->debit, $l->credit, 4), 4);
             $l->running = $running;
         }
 
-        return compact('opening', 'rows');
+        return compact('opening', 'rows', 'supplierSummary');
+    }
+
+    private function supplierSummary(Builder $lines, string $from): ?array
+    {
+        $netByType = $lines->where('a.control_type', 'party_payable')
+            ->join('document_types as dt', 'dt.id', '=', 'd.document_type_id')
+            ->leftJoin('documents as original', 'original.id', '=', 'd.reversal_of_document_id')
+            ->leftJoin('document_types as original_type', 'original_type.id', '=', 'original.document_type_id')
+            ->selectRaw(
+                "CASE WHEN d.document_date < ? THEN 'opening' ELSE COALESCE(original_type.code, dt.code) END AS bucket,
+                SUM(l.credit - l.debit) AS net",
+                [$from],
+            )->groupBy('bucket')->pluck('net', 'bucket');
+
+        if ($netByType->isEmpty()) {
+            return null;
+        }
+
+        $opening = (string) $netByType->pull('opening', '0');
+        $payments = bcsub('0', $netByType->pull('finance_payment', '0'), 4);
+        $purchases = '0';
+        foreach (['purchase_invoice', 'processing_bill', 'finance_direct_supplier_bill', 'finance_direct_vendor_bill'] as $type) {
+            $purchases = bcadd($purchases, $netByType->pull($type, '0'), 4);
+        }
+        $adjustments = $netByType->reduce(fn (string $total, string $net) => bcadd($total, $net, 4), '0');
+        $closing = bcadd(bcsub(bcadd($opening, $purchases, 4), $payments, 4), $adjustments, 4);
+
+        return compact('opening', 'purchases', 'payments', 'adjustments', 'closing');
     }
 
     public function openItems(string $asOf, ?int $party = null, ?string $control = null)

@@ -8,6 +8,7 @@ use App\Models\BankReconciliation;
 use App\Models\BankReconciliationMatch;
 use App\Models\BankStatement;
 use App\Models\BankStatementLine;
+use App\Models\Company;
 use App\Models\DirectSupplierBill;
 use App\Models\Document;
 use App\Models\JournalLine;
@@ -29,6 +30,7 @@ use App\Modules\Accounting\Services\FinanceReports;
 use App\Modules\Accounting\Services\FinanceService;
 use App\Modules\Accounting\Services\SupplierCreditService;
 use App\Modules\Accounting\Services\VoucherWorkspace;
+use App\Modules\Core\Services\TransactionDocument;
 use App\Modules\Core\Services\TransactionDocumentRenderer;
 use App\Modules\Core\Services\TransactionListSummary;
 use App\Modules\Inventory\Services\InventoryGuard;
@@ -264,23 +266,48 @@ class FinanceController extends Controller
         return back()->with('status', 'Cash / bank account configured.');
     }
 
-    public function report(Request $request, FinanceReports $reports)
+    public function report(Request $request, FinanceReports $reports, TransactionDocumentRenderer $renderer)
     {
         $filters = $request->validate(['report' => 'nullable|in:trial,profit,balance,ledger,party,open,reconciliation', 'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from', 'account' => 'nullable|integer|exists:ledger_accounts,id', 'party' => 'nullable|integer|exists:parties,id', 'control' => 'nullable|in:party_payable,party_receivable']);
         $type = $filters['report'] ?? 'trial';
         $from = $filters['from'] ?? now()->startOfYear()->format('Y-m-d');
         $to = $filters['to'] ?? InventoryGuard::businessDate();
+        $format = $request->validate(['format' => 'nullable|in:print,pdf'])['format'] ?? null;
+        abort_if($format && ! in_array($type, ['ledger', 'party'], true), 404);
         $result = DB::transaction(fn () => match ($type) {
-            'trial','balance' => $reports->trial($to),'profit' => $reports->profit($from, $to),'ledger','party' => $reports->ledger($from, $to, $filters['account'] ?? null, $filters['party'] ?? null),'open' => $reports->openItems($to, $filters['party'] ?? null, $filters['control'] ?? null),default => $reports->integrity($to)
+            'trial','balance' => $reports->trial($to),'profit' => $reports->profit($from, $to),'ledger','party' => $reports->ledger($from, $to, $filters['account'] ?? null, $filters['party'] ?? null, allRows: $format !== null),'open' => $reports->openItems($to, $filters['party'] ?? null, $filters['control'] ?? null),default => $reports->integrity($to)
         });
-        $accounts = LedgerAccount::orderBy('code')->get();
-        $parties = Party::orderBy('legal_name')->get();
         $sources = match ($type) {
             'open' => $result->getCollection()->pluck('journalLine.document'),
             'ledger', 'party' => Document::with('type')->whereKey($result['rows']->pluck('journal_entry_id')->unique()->values()->all())->get(),
             default => [],
         };
-        $summaries = app(TransactionListSummary::class)->forDocuments($sources, $request->user());
+        $summaries = app(TransactionListSummary::class)->forDocuments($sources, $request->user(), includeAccountNames: $format === null);
+
+        if ($format) {
+            $reportTitle = $type === 'ledger' ? 'General ledger' : 'Party statement';
+            $company = Company::find(1);
+            $companyContacts = $renderer->companyContacts();
+            $logo = app(TransactionDocument::class)->logo();
+            $documentLabels = $sources->mapWithKeys(fn (Document $document) => [$document->id => $document->type->name]);
+            $account = isset($filters['account']) ? LedgerAccount::find($filters['account']) : null;
+            $selectedAccount = $account?->name;
+            $selectedParty = isset($filters['party']) ? Party::find($filters['party'])?->legal_name : null;
+            $payableView = $account?->control_type === 'party_payable'
+                || ($result['supplierSummary'] && ! $result['supplierSummary']['includesCustomerActivity']);
+            $preview = $format === 'print';
+            $view = 'module.accounting::finance.ledger-print';
+            $data = compact('reportTitle', 'company', 'companyContacts', 'logo', 'from', 'to', 'result', 'summaries', 'documentLabels', 'selectedAccount', 'selectedParty', 'payableView', 'preview');
+            if ($preview) {
+                return response()->view($view, $data)->header('Cache-Control', 'private, no-store');
+            }
+            $name = $type === 'ledger' ? 'general-ledger' : 'party-statement';
+
+            return $renderer->pdf(view($view, $data)->render(), "$name-$from-to-$to.pdf");
+        }
+
+        $accounts = LedgerAccount::orderBy('code')->get();
+        $parties = Party::orderBy('legal_name')->get();
 
         return view('module.accounting::finance.report', compact('type', 'from', 'to', 'result', 'accounts', 'parties', 'summaries'));
     }

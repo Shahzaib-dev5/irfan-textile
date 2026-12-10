@@ -14,12 +14,12 @@
         <section class="panel">
             <h2 class="font-semibold">1. Who is this for?</h2>
             <div class="mt-4 grid gap-4 md:grid-cols-2">
-                <label>Supplier, processing vendor or customer
+                <x-erp.party-search label="Search parties and roles"><label>Supplier, processing vendor or customer
                     <select x-model="role" @change="chooseRole()" required>
                         <option value="">Choose party and role</option>
                         <template x-for="r in roles" :key="r.id"><option :value="r.id" x-text="r.name"></option></template>
                     </select>
-                </label>
+                </label></x-erp.party-search>
                 <label x-show="controls.length > 1">Account for this party
                     <select x-model="account" @change="clearSelection()" :required="controls.length > 1">
                         <option value="">Choose account</option>

@@ -12,6 +12,7 @@ import { catalogItem } from './catalog';
 import { directPurchase } from './direct-purchase';
 import { productionForm } from './production';
 import { packingForm, packRecipe } from './packing';
+import { partySearch } from './party-search';
 
 import { salesForm } from './sales';
 
@@ -25,4 +26,5 @@ Alpine.data('directPurchase', directPurchase);
 Alpine.data('productionForm', productionForm);
 Alpine.data('packingForm',packingForm);
 Alpine.data('packRecipe',packRecipe);
+Alpine.data('partySearch', partySearch);
 Alpine.start();

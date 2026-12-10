@@ -1,5 +1,30 @@
 # Phase 12 — Accounting and finance
 
+## Print or download a ledger
+
+Open **General ledger** or **Party statement**, set the filters, and select
+**View report**. **Print report** opens an A4 preview with its own print
+button. **Download PDF** saves the same layout. Both exports include the full
+filtered date range, regardless of the current screen page.
+
+The export shows Date, Description, Debit, Credit and Balance. The
+description includes available transaction details. The compact header shows
+Company Settings contacts with their labels, plus the selected party or
+account. Zero amounts are blank. On a supplier payable export, credits
+carry a plus sign and increase the amount owed. Debits carry a minus sign
+and reduce it. The payable balance is positive for an amount due and
+negative for an advance or debit balance. Other ledger exports show debits
+as plus and credits as minus against the signed ledger balance.
+
+With a party selected, the export shows a supplier summary when the filtered
+ledger includes payable-account activity or an earlier balance. It shows net
+purchases and bills, net payments, and any opening balance or other supplier
+adjustments. A credit closing amount appears as **Payable to [party]** in
+positive PKR. A debit closing amount appears as **Advance / debit balance**.
+For parties with both supplier and customer activity, the supplier summary
+uses supplier payable accounts only. The internal ledger keeps its signed
+running balance.
+
 ## Voucher lists and corrections
 
 Under **Finance → Voucher**, open **Cash payable voucher**, **Cash receipt

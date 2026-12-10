@@ -27,7 +27,15 @@ class DirectSupplierBillTest extends TestCase
     {
         $data = $this->billData(['document_date' => today()->startOfYear()->toDateString()]);
         $this->get(route('finance.index'))->assertOk()->assertSee(route('finance.direct-supplier-bills.index'));
-        $this->get(route('finance.direct-supplier-bills.create'))->assertOk()->assertSee('Supplier party')->assertSee('Add product');
+        $form = $this->get(route('finance.direct-supplier-bills.create'))->assertOk()
+            ->assertSee('Supplier party')->assertSee('Search suppliers')->assertSee('Add product');
+        if (getenv('FINANCE_BROWSER_FIXTURES')) {
+            $directory = storage_path('framework/testing/finance-browser');
+            if (! is_dir($directory)) {
+                mkdir($directory, 0777, true);
+            }
+            file_put_contents($directory.'/direct-supplier-bill.html', $form->getContent());
+        }
         $document = $this->postBill($data);
         $this->post(route('finance.direct-supplier-bills.store'), $data)->assertRedirect(route('finance.show', $document));
         $this->assertDatabaseCount('direct_supplier_bills', 1);

@@ -1,5 +1,19 @@
 # Deployment
 
+## Party selector search
+
+Deploy the shared party search component and the updated module views.
+Rebuild the Vite assets with `npm run build` and refresh cached views. The
+search uses the options already available in each form and requires no
+migration or new permissions.
+
+## Ledger print and PDF
+
+Deploy the Accounting report controller, service and views together with
+the Core transaction renderer and summary service. Refresh the view cache.
+The existing reports route accepts the print and PDF formats with existing
+Finance view access. There are no schema, permission or asset changes.
+
 ## Payable and receipt voucher allocations
 
 Deploy the updated Accounting PHP and Blade files and rebuild the Vite assets

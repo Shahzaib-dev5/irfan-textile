@@ -5,12 +5,18 @@ namespace Tests\Feature;
 use App\Models\AccessRole;
 use App\Models\AccountingPeriod;
 use App\Models\BankStatementLine;
+use App\Models\CompanySetting;
+use App\Models\CustomerProfile;
 use App\Models\Document;
 use App\Models\JournalLine;
 use App\Models\LedgerAccount;
 use App\Models\PartyOpenItem;
+use App\Models\PartyRole;
+use App\Models\PartyRoleType;
+use App\Models\PaymentTerm;
 use App\Models\Permission;
 use App\Models\Payment;
+use App\Models\PostingAccount;
 use App\Models\PurchaseInvoiceLine;
 use App\Models\PurchaseInvoiceReceiptMatch;
 use App\Models\PurchaseReturnLine;
@@ -91,6 +97,80 @@ class FinanceTest extends TestCase
         $this->actingAs($this->admin)->get(route('finance.report', ['report' => 'open']))->assertOk()
             ->assertSee($this->item->name)->assertSee('Billed 100 M');
         $this->get($ledgerUrl)->assertOk()->assertSee($this->item->name)->assertSee('Billed 100 M');
+    }
+
+    public function test_ledger_exports_use_the_selected_account_and_print_friendly_columns(): void
+    {
+        CompanySetting::updateOrCreate(['setting_key' => 'company.invoice_contacts'], [
+            'value_json' => ['contacts' => [
+                ['name' => 'Sales office', 'number' => '0300-1111111'],
+                ['name' => 'Accounts office', 'number' => '0300-2222222'],
+            ]],
+            'updated_by' => $this->admin->id,
+        ]);
+        $opening = $this->cashOpening('1234.5678');
+        $payment = $this->finance->confirm($this->admin->id, $this->paymentData('234.5678'));
+        $filters = ['report' => 'ledger', 'account' => $this->bank->ledger_account_id, 'from' => $this->date, 'to' => $this->date];
+        $this->get(route('finance.report', $filters))->assertOk()
+            ->assertSee('Running net')->assertSee($opening->number)->assertSee($payment->number)
+            ->assertSee('Print report')->assertSee('Download PDF');
+
+        $this->get(route('finance.report', $filters + ['format' => 'print', 'page' => 2]))->assertOk()
+            ->assertSeeInOrder(['Sales office:', '0300-1111111', 'Accounts office:', '0300-2222222', '>Debit</th>', '>Credit</th>', 'Opening balance'], false)
+            ->assertSee('<td class="amount">+1,234.5678</td>', false)
+            ->assertSeeInOrder(['-234.5678', '1,000.00', 'Closing balance'])
+            ->assertSee('<td class="amount"></td>', false)
+            ->assertDontSee('0.0000')->assertDontSee('Running net')
+            ->assertDontSee($opening->number)->assertDontSee($payment->number)->assertDontSee('Test equity');
+
+        $pdf = $this->get(route('finance.report', $filters + ['format' => 'pdf']))->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'attachment; filename="general-ledger-'.$this->date.'-to-'.$this->date.'.pdf"');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+    }
+
+    public function test_supplier_statement_labels_the_payable_without_offsetting_customer_receivables(): void
+    {
+        $this->billItem();
+        $this->finance->confirm($this->admin->id, $this->paymentData('400'));
+        $reversed = $this->finance->confirm($this->admin->id, $this->paymentData('50'));
+        $this->finance->confirm($this->admin->id, $this->financeData('reversal', ['source_document_id' => $reversed->id]));
+        $customer = PartyRole::create([
+            'party_id' => $this->supplier->party_id,
+            'party_role_type_id' => PartyRoleType::where('code', 'customer')->value('id'),
+            'is_active' => true,
+        ]);
+        CustomerProfile::create(['party_role_id' => $customer->id, 'payment_term_id' => PaymentTerm::firstOrFail()->id]);
+        $receivable = PostingAccount::where('purpose_code', 'customer_receivable')->value('ledger_account_id');
+        $this->finance->confirm($this->admin->id, $this->financeData('opening', ['lines' => [
+            ['ledger_account_id' => $receivable, 'party_role_id' => $customer->id, 'due_on' => $this->date, 'debit' => '200', 'credit' => '0'],
+            ['ledger_account_id' => $this->equity->id, 'debit' => '0', 'credit' => '200'],
+        ]]));
+
+        $filters = ['report' => 'party', 'party' => $customer->party_id, 'from' => $this->date, 'to' => $this->date];
+        $this->get(route('finance.report', $filters))->assertOk()
+            ->assertSee('-400.0000')->assertDontSee('Payable to Textile supplier');
+        $this->get(route('finance.report', $filters + ['format' => 'print']))->assertOk()
+            ->assertSeeInOrder(['Closing ledger balance', '-400.00', 'Total purchases and bills', '1,000.00',
+                'Total payments', '400.00', 'Payable to Textile supplier', 'PKR 600.00']);
+        $this->get(route('finance.report', $filters + ['format' => 'print', 'account' => $receivable]))->assertOk()
+            ->assertDontSee('Payable to Textile supplier');
+
+        $supplierPrint = $filters + ['format' => 'print', 'account' => $this->payable];
+        $this->get(route('finance.report', $supplierPrint))->assertOk()
+            ->assertSeeInOrder([
+                'Opening balance',
+                '<td class="amount">+1,000.00</td>',
+                '<td class="amount">1,000.00</td>',
+                '<td class="amount">-400.00</td>',
+                '<td class="amount">600.00</td>',
+                'Payable to Textile supplier',
+            ], false);
+
+        $this->finance->confirm($this->admin->id, $this->paymentData('700'));
+        $this->get(route('finance.report', $supplierPrint))->assertOk()
+            ->assertSeeInOrder(['<td class="amount">-700.00</td>', '<td class="amount">-100.00</td>', 'Advance / debit balance with Textile supplier', 'PKR 100.00'], false)
+            ->assertDontSee('Closing ledger balance');
     }
 
     public function test_voucher_lists_return_after_confirm_and_support_audited_corrections(): void

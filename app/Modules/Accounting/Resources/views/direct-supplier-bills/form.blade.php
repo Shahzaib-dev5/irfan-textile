@@ -33,14 +33,14 @@
     @if($bill) @method('PATCH') @endif
     <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) Illuminate\Support\Str::uuid()) }}">
     <section class="grid gap-4 rounded-xl border border-line bg-white p-5 md:grid-cols-2">
-        <label class="text-sm">Supplier party
+        <x-erp.party-search label="Search suppliers"><label class="text-sm">Supplier party
             <select required name="supplier_party_role_id" class="mt-1 block w-full rounded-lg border-line">
                 <option value="">Choose supplier</option>
                 @foreach($suppliers as $supplier)
                     <option value="{{ $supplier->id }}" @selected(old('supplier_party_role_id', $bill?->supplier_party_role_id) == $supplier->id)>{{ $supplier->party->code }} · {{ $supplier->party->legal_name }}</option>
                 @endforeach
             </select>
-        </label>
+        </label></x-erp.party-search>
         <label class="text-sm">Bill date<input required type="date" name="document_date" max="{{ $businessDate }}" value="{{ old('document_date', $originalDate ?? $businessDate) }}" class="mt-1 block w-full rounded-lg border-line"></label>
         <label class="text-sm">Supplier invoice reference (optional)<input name="reference" maxlength="100" value="{{ old('reference', $bill?->reference) }}" class="mt-1 block w-full rounded-lg border-line"></label>
         @if($bill)

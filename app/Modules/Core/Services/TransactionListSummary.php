@@ -70,7 +70,7 @@ class TransactionListSummary
     ];
 
     /** @param  iterable<Document>  $page */
-    public function forDocuments(iterable $page, ?User $financeViewer = null): array
+    public function forDocuments(iterable $page, ?User $financeViewer = null, bool $includeAccountNames = true): array
     {
         $documents = new Collection([...$page]);
         $documents->loadMissing('type');
@@ -116,10 +116,15 @@ class TransactionListSummary
             }
         }
 
-        $financialSources->loadMissing('journal.lines.party', 'journal.lines.account');
+        $financialSources->loadMissing('journal.lines.party');
+        if ($includeAccountNames) {
+            $financialSources->loadMissing('journal.lines.account');
+        }
         foreach ($financialSources as $document) {
             $lines = $document->journal?->lines ?? collect();
-            $details = $lines->unique('ledger_account_id')->map(fn ($line) => $this->line(null, fallback: $line->account?->name));
+            $details = $includeAccountNames
+                ? $lines->unique('ledger_account_id')->map(fn ($line) => $this->line(null, fallback: $line->account?->name))
+                : collect();
             $description = $document->journal?->description;
             if ($description && ! str_starts_with($description, 'Source document #')) {
                 $details->prepend($this->line(null, fallback: $description));

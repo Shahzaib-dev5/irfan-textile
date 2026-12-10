@@ -24,10 +24,10 @@
     @csrf
     <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) Illuminate\Support\Str::uuid()) }}">
     <section class="grid gap-4 rounded-xl border border-line bg-white p-5 md:grid-cols-2">
-        <label class="text-sm">Vendor<select required name="vendor_party_role_id" class="mt-1 block w-full rounded-lg border-line">
+        <x-erp.party-search label="Search vendors"><label class="text-sm">Vendor<select required name="vendor_party_role_id" class="mt-1 block w-full rounded-lg border-line">
             <option value="">Choose vendor</option>
             @foreach($vendors as $vendor)<option value="{{ $vendor->id }}" @selected(old('vendor_party_role_id') == $vendor->id)>{{ $vendor->party->code }} · {{ $vendor->party->legal_name }}</option>@endforeach
-        </select></label>
+        </select></label></x-erp.party-search>
         <label class="text-sm">Bill date<input required type="date" name="document_date" value="{{ old('document_date', App\Modules\Inventory\Services\InventoryGuard::businessDate()) }}" class="mt-1 block w-full rounded-lg border-line"></label>
         <label class="text-sm">Vendor invoice reference (optional)<input name="reference" maxlength="100" value="{{ old('reference') }}" class="mt-1 block w-full rounded-lg border-line"></label>
         <label class="text-sm">Due date (optional)<input type="date" name="due_on" value="{{ old('due_on') }}" class="mt-1 block w-full rounded-lg border-line"></label>

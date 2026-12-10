@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-10 - Search party selectors
+
+- Added search fields for supplier, vendor, customer and existing-party
+  selectors in forms and report filters.
+
+## 2026-12-10 - Ledger print and PDF
+
+- Added an A4 export for General ledger and Party statement with Withdrawal,
+  Deposit and Balance columns, blank zero amounts, and the full filtered period.
+- Added signed amounts and labeled company contacts to the compact export.
+- Added a supplier closing summary with purchases, payments, adjustments and
+  a positive, labeled payable or advance amount in print and PDF.
+- Supplier payable exports now add withdrawals and subtract deposits so
+  the running balance shows the amount owed.
+- The export now labels its columns Debit and Credit.
+
 ## 2026-12-10 - Multiple invoices on Cash receipt vouchers
 
 - Apply one customer receipt to multiple invoices and keep any unallocated

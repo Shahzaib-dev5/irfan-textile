@@ -1,5 +1,38 @@
 # Testing and validation
 
+## Party selector search (2026-12-10)
+
+Blade compilation and the Vite build passed. Ten focused PHP tests and six
+Finance JavaScript tests passed. Three Finance browser fixtures passed on
+desktop and mobile. They checked a no-match search, keyboard selection in
+the guided payment form, and search selection submitting the supplier role
+ID in Direct Supplier Bill.
+
+## Ledger print and PDF (2026-12-10)
+
+Five focused Finance and Direct Supplier Bill tests passed with 137
+assertions. They covered filtered print output, blank zeros, exact amounts,
+export independent of the screen page, PDF download, and report access.
+Blade compilation and PHP lint passed. A local general ledger with 110
+rows produced an eight-page download and a seven-page browser print PDF.
+Both were reviewed visually. The existing Production document PDF regression
+check also passed on a separate run with 40 assertions.
+
+The compact layout produces five download pages and four browser print
+pages for the same 110 rows. Both outputs were rendered and reviewed with
+signed amounts and both labeled Company Settings contacts.
+
+Three focused Finance tests passed with 61 assertions for the supplier summary
+and existing exports. Coverage includes reversed payments, mixed supplier and
+customer activity, a receivable-only filter, and a debit balance. The local
+Bin Jamil example matched PKR 9,553,427 in purchases, PKR 3,800,000 in payments
+and PKR 5,753,427 payable. Browser print and PDF download were visually
+verified on one page each.
+
+For the supplier sign convention, the local Bin Jamil export reconciled
+all 16 running balances by adding withdrawals and subtracting deposits.
+The one-page PDF was checked visually for signs, balances and the total.
+
 ## Cash receipt voucher allocations (2026-12-10)
 
 Five focused Finance and Sales tests passed on local MariaDB with 134
