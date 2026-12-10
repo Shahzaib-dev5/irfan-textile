@@ -1,5 +1,47 @@
 # Phase 12 — Accounting and finance
 
+## Voucher lists and corrections
+
+Under **Finance → Voucher**, open **Cash payable voucher**, **Cash receipt
+voucher** or **Company expense voucher** to see existing entries. Search by
+voucher number, open a voucher for its journal, or use **New** to record one.
+Confirm returns to the relevant list. Applying an advance in the guided form
+returns to the originating list and records an allocation without moving cash.
+
+On a new **Cash payable voucher**, select the supplier or vendor and the cash
+or bank account. Under **Bills to pay**, select one or more unpaid bills for
+the chosen role and payable account. Each amount starts at the bill's current
+balance and can be reduced for a partial payment. The form shows each selected
+bill's remaining balance and adds the entered amounts into one payment total.
+Amounts use comma separators. The selected payments, voucher total and
+payment on account also appear in English words.
+Confirm posts one payment, and the posted voucher shows its bill allocations.
+Leave all bills unselected to record a payment on account.
+
+On a new **Cash receipt voucher**, select a customer and enter the total
+received. Under **Invoices to apply this receipt to**, select one or more
+unpaid invoices for that customer and receivable account. Each selected amount
+can be reduced to leave part of the invoice open. The receipt posts once and
+retains any unallocated amount on the customer account. Leave all invoices
+unselected to record the entire receipt on account. The entry screen shows
+comma-separated amounts and English words for the receipt and allocations.
+The posted voucher shows the invoice numbers and amounts applied.
+
+Finance viewers can open the lists. Posting access enables **New**. **Edit**
+requires posting and reversal access and posts the reversal and replacement in
+one transaction. **Delete** requires reversal access and reverses the entry.
+Both require a reason and an eligible open-period date. The original stays in
+the list as **Reversed**. Reconcile corrections through the existing bank
+reconciliation reversal workflow first. Correct a receipt linked to a Direct
+Sale from its Sales source. When a voucher has multiple active allocations,
+editing carries them over at their existing amounts.
+
+Historical company expenses are found from two-line cash journals with an
+expense debit and a cash/bank credit, excluding linked payroll entries. That
+list can also show an equivalent entry made through the general cash/bank form.
+The voucher lists and corrections use existing documents, journals, payments,
+receipts and settlements. They require no migration.
+
 ## Direct-sale cash, partial payment and credit
 
 The Sales Direct Sale screen is stock-neutral. It always posts an invoice debit

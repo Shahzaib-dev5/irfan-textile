@@ -1,3 +1,37 @@
+## Receive against multiple invoices (2026-12-10)
+
+The guided Cash receipt voucher accepts multiple full or partial allocations
+for one customer role and receivable account. One receipt posts the actual
+total received, and any excess stays on account. The entry screen uses commas
+and English words, and the voucher detail lists the applied invoices. This
+uses existing Finance routes, payment controls and settlement tables.
+See [operator guide](ACCOUNTING_FINANCE.md#voucher-lists-and-corrections).
+
+## Pay multiple bills from one voucher (2026-12-10)
+
+The guided Cash payable voucher lets an operator select one or more unpaid
+bills for one supplier or vendor role and payable account. The operator can
+reduce any selected amount for a partial payment. The sum posts as one
+payment with the existing settlement allocations and journal. The Finance
+voucher detail shows the applied amounts. No migration or new route is needed.
+The entry screen groups digits with commas and shows the entered amounts and
+voucher total in English words. It submits exact decimals.
+See [operator guide](ACCOUNTING_FINANCE.md#voucher-lists-and-corrections).
+
+## Finance voucher lists (2026-12-10)
+
+Cash payable, cash receipt and company expense menus open voucher lists.
+The existing creation forms return to their lists after confirmation. The
+list links to voucher details and supports authorized corrections through the
+existing Finance reversal and settlement services. Edit posts a replacement in
+the same transaction and carries over multiple allocations. Delete reverses the
+posted voucher. Existing Finance permissions govern the actions.
+
+The Accounting routes, controller, voucher service and Blade views implement
+the workflow at `/accounting/finance/vouchers/{kind}`. No schema or permission
+migration is required. See [operator guide](ACCOUNTING_FINANCE.md#voucher-lists-and-corrections)
+and [verification](TESTING.md#finance-voucher-lists-2026-12-10).
+
 ## Warehouse selection on the Permissions page (2026-12-09)
 
 **Permissions** now lets a system administrator load a role, tick its warehouses

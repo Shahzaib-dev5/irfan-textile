@@ -12,6 +12,21 @@
 @if($directSupplierBill)
     @include('module.accounting::direct-supplier-bills.details', ['bill' => $directSupplierBill])
 @endif
+@if($cashApplications->isNotEmpty())
+    <div class="panel">
+        <h2 class="font-semibold">{{ $receiptVoucher ? 'Receipt allocations' : 'Payment allocations' }}</h2>
+        <div class="scroll">
+            <table>
+                <thead><tr><th>Applied to</th><th>{{ $receiptVoucher ? 'Received' : 'Paid' }} (PKR)</th></tr></thead>
+                <tbody>
+                    @foreach($cashApplications as $application)
+                        <tr><td>{{ $application['number'] }}</td><td>{{ $application['amount'] }}</td></tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+@endif
 @if($document->journal)<div class="panel"><p>{{ $document->journal->description }}</p><div class="scroll"><table><thead><tr><th>Account</th><th>Party</th><th>Description</th><th>Debit PKR</th><th>Credit PKR</th></tr></thead><tbody>@foreach($document->journal->lines as $line)<tr><td>{{ $line->account->code }} — {{ $line->account->name }}</td><td>{{ $line->party?->legal_name ?? '—' }}</td><td>{{ $line->description }}</td><td>{{ $line->debit }}</td><td>{{ $line->credit }}</td></tr>@endforeach</tbody><tfoot><tr><th colspan="3">Balanced total</th><th>{{ $document->journal->total_debit }}</th><th>{{ $document->journal->total_credit }}</th></tr></tfoot></table></div></div>@endif
 @if($allocations->isNotEmpty())<div class="panel"><h2 class="font-semibold">Settlement allocations</h2><table><tr><th>Debit item</th><th>Credit item</th><th>PKR</th><th>Reverses</th></tr>@foreach($allocations as $a)<tr><td>#{{ $a->debit_open_item_id }}</td><td>#{{ $a->credit_open_item_id }}</td><td>{{ $a->amount }}</td><td>{{ $a->reverses_allocation_id ?? '—' }}</td></tr>@endforeach</table></div>@endif
 @if($reconciliation)<div class="panel"><h2 class="font-semibold">Bank reconciliation</h2><p>Statement {{ $reconciliation->statement_closing_balance }} − unpresented {{ $reconciliation->unpresented_outflow }} + uncredited {{ $reconciliation->uncredited_inflow }} = books {{ $reconciliation->book_closing_balance }}</p><p>{{ $reconciliation->explanation }}</p><table><tr><th>Statement line</th><th>Journal line</th><th>Matched PKR</th></tr>@foreach($matches as $m)<tr><td>{{ $m->bank_statement_line_id }}</td><td>{{ $m->journal_line_id }}</td><td>{{ $m->matched_amount }}</td></tr>@endforeach</table>

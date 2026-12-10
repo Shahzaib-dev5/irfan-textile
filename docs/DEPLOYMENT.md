@@ -1,5 +1,18 @@
 # Deployment
 
+## Payable and receipt voucher allocations
+
+Deploy the updated Accounting PHP and Blade files and rebuild the Vite assets
+with `npm run build`. This update uses the existing payment, receipt, journal
+and settlement tables and requires no migration.
+
+## Finance voucher lists and corrections
+
+Deploy the matching Accounting routes, controllers, services and Blade views.
+Refresh cached routes and views as part of the normal deployment. The lists and
+corrections require no additional migration, seed or permission catalog entries.
+Use existing Finance view, posting and reversal grants.
+
 ## Missing HR permissions after a manual import
 
 If **Roles → Edit role** shows only **View HR**, check that the live release

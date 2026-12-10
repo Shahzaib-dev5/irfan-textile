@@ -17,6 +17,7 @@ use App\Models\SettlementBatch;
 use App\Modules\Core\Services\AuditLogger;
 use App\Modules\Inventory\Services\InventoryGuard as G;
 use App\Modules\Purchasing\Services\PurchaseDocuments;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -43,6 +44,10 @@ class FinanceService
             'allocations.*.credit_open_item_id' => 'required|integer|exists:party_open_items,id', 'allocations.*.amount' => 'required|decimal:0,4|gt:0|lt:10000000000000000',
             'allocations.*' => 'required|array:debit_open_item_id,credit_open_item_id,amount',
             'apply_to_open_item_id' => 'nullable|integer|exists:party_open_items,id', 'apply_amount' => 'required_with:apply_to_open_item_id|nullable|decimal:0,4|gt:0|lt:10000000000000000',
+            'bill_payments' => 'prohibited_unless:kind,payment,receipt|prohibits:apply_to_open_item_id,apply_amount|array|list|max:100',
+            'bill_payments.*' => 'required|array:open_item_id,amount',
+            'bill_payments.*.open_item_id' => 'required|integer|distinct|exists:party_open_items,id',
+            'bill_payments.*.amount' => 'required|decimal:0,4|gt:0|lt:10000000000000000',
         ];
     }
 
@@ -223,20 +228,46 @@ class FinanceService
             G::fail('Select the matching party control account.');
         }
         $payment = $data['kind'] === 'payment';
+        $applications = $data['bill_payments'] ?? [];
+        if ($applications) {
+            if ($payment === $customer) {
+                G::fail('Select supplier or vendor bills for a payment, or customer invoices for a receipt.');
+            }
+            $total = array_reduce($applications, fn ($sum, $row) => bcadd($sum, $row['amount'], 4), '0');
+            $comparison = bccomp($total, $data['amount'], 4);
+            if ($payment && $comparison !== 0) {
+                G::fail('The payment total must equal the sum of the selected bill amounts.');
+            }
+            if (! $payment && $comparison > 0) {
+                G::fail('The selected invoice amounts cannot exceed the total received.');
+            }
+        }
+        if (! empty($data['apply_to_open_item_id'])) {
+            $applications = [['open_item_id' => $data['apply_to_open_item_id'], 'amount' => $data['apply_amount']]];
+        }
         $header = ['document_id' => $doc->id, 'party_id' => $role->party_id, 'party_role_id' => $role->id, 'bank_account_id' => $bank->id, 'settlement_account_id' => $account->id, 'method' => $data['method'], 'gross_amount' => $data['amount'], 'bank_amount' => $data['amount'], 'description' => $data['description'], 'reference' => $data['reference'] ?? null];
         ($payment ? Payment::class : Receipt::class)::create($header);
         $this->writeJournal($doc, [
             ['ledger_account_id' => $account->id, 'party_id' => $role->party_id, 'party_role_id' => $role->id, 'due_on' => $data['document_date'], 'debit' => $payment ? $data['amount'] : '0', 'credit' => $payment ? '0' : $data['amount']],
             ['ledger_account_id' => $bank->ledger_account_id, 'debit' => $payment ? '0' : $data['amount'], 'credit' => $payment ? $data['amount'] : '0'],
         ], 'operational', $data['description']);
-        if (! empty($data['apply_to_open_item_id'])) {
+        if ($applications) {
             $own = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $doc->id)->where('ledger_account_id', $account->id))->firstOrFail();
-            $target = PartyOpenItem::with('journalLine')->findOrFail($data['apply_to_open_item_id']);
-            if ($target->journalLine->party_role_id !== $role->id) {
-                G::fail('Select a bill or invoice belonging to this party role.');
+            $targets = PartyOpenItem::with('journalLine')->findMany(array_column($applications, 'open_item_id'))->keyBy('id');
+            $rows = [];
+            foreach ($applications as $application) {
+                $target = $targets->get($application['open_item_id']);
+                if ($target?->journalLine->party_role_id !== $role->id) {
+                    G::fail('Select bills or invoices belonging to this party role.');
+                }
+                $rows[] = [
+                    'debit_open_item_id' => $payment ? $own->id : $target->id,
+                    'credit_open_item_id' => $payment ? $target->id : $own->id,
+                    'amount' => $application['amount'],
+                ];
             }
             $settlement = $this->newDocument($actor, 'settlement', $data['document_date']);
-            $this->allocate($settlement, [['debit_open_item_id' => $payment ? $own->id : $target->id, 'credit_open_item_id' => $payment ? $target->id : $own->id, 'amount' => $data['apply_amount']]], 'Applied with voucher #'.$doc->id, $doc->id);
+            $this->allocate($settlement, $rows, 'Applied with voucher #'.$doc->id, $doc->id);
             $this->documents->finish($settlement, $actor, (string) Str::uuid(), hash('sha256', 'cash-allocation-'.$doc->id, true));
         }
     }
@@ -316,10 +347,8 @@ class FinanceService
             G::fail('Reversal date cannot precede its source.');
         }
         $doc->update(['reversal_of_document_id' => $original->id, 'reason' => $data['description']]);
-        $itemIds = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $original->id))->pluck('id');
-        $allocations = SettlementAllocation::whereNull('reverses_allocation_id')->where(function ($q) use ($original, $itemIds) {
-            $q->where('document_id', $original->id)->orWhereIn('debit_open_item_id', $itemIds)->orWhereIn('credit_open_item_id', $itemIds);
-        })->whereNotIn('id', SettlementAllocation::whereNotNull('reverses_allocation_id')->select('reverses_allocation_id'))->orderBy('id')->lockForUpdate()->get();
+        $itemIds = $this->voucherItems($original)->pluck('id');
+        $allocations = $this->activeAllocations($original)->lockForUpdate()->get();
         foreach ($allocations->groupBy('document_id') as $group) {
             $parent = SettlementBatch::findOrFail($group->first()->document_id);
             if (Document::findOrFail($parent->document_id)->document_date->format('Y-m-d') > $data['document_date']) {
@@ -351,5 +380,21 @@ class FinanceService
         }
         $original->update(['status' => 'reversed', 'reason' => $data['description'], 'reversed_by' => $actor, 'reversed_at' => now(), 'lock_version' => $original->lock_version + 1]);
         $this->documents->event($original, 'finance_reversed', $actor, (string) Str::uuid(), 'posted', 'reversed', $data['description']);
+    }
+
+    public function voucherItems(Document $voucher): Builder
+    {
+        return PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $voucher->id));
+    }
+
+    public function activeAllocations(Document $voucher): Builder
+    {
+        $items = $this->voucherItems($voucher)->select('id');
+
+        return SettlementAllocation::whereNull('reverses_allocation_id')
+            ->where(fn ($q) => $q->where('document_id', $voucher->id)
+                ->orWhereIn('debit_open_item_id', $items)->orWhereIn('credit_open_item_id', $items))
+            ->whereNotIn('id', SettlementAllocation::whereNotNull('reverses_allocation_id')->select('reverses_allocation_id'))
+            ->orderBy('id');
     }
 }

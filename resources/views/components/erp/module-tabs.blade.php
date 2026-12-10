@@ -72,9 +72,9 @@ $isSubtabActive = function (string $routeName, array $parameters) {
     return true;
 };
 $voucherTabs = [
-    ['Company expense voucher', 'finance.expenses.create', []],
-    ['Cash payable voucher', 'finance.create', ['kind' => 'payment']],
-    ['Cash receipt voucher', 'finance.create', ['kind' => 'receipt']],
+    ['Company expense voucher', 'finance.vouchers.index', ['kind' => 'expense']],
+    ['Cash payable voucher', 'finance.vouchers.index', ['kind' => 'payment']],
+    ['Cash receipt voucher', 'finance.vouchers.index', ['kind' => 'receipt']],
 ];
 $moduleMenus = [
     'catalog' => array_merge(
@@ -102,8 +102,8 @@ $moduleMenus = [
     'finance' => [
         ['General ledger statement', 'finance.report', ['report' => 'ledger'], 'accounting.finance.view'], ['General ledger journal', 'finance.index', [], 'accounting.finance.view'],
         ['Unpaid bills', 'finance.report', ['report' => 'open'], 'accounting.finance.view'],
-        ['Accounts & cash/bank', 'finance.accounts', [], 'accounting.finance.view'], ['Cash payable voucher', 'finance.create', ['kind' => 'payment'], 'accounting.finance.post'],
-        ['Cash receipt voucher', 'finance.create', ['kind' => 'receipt'], 'accounting.finance.post'], ['Company expense voucher', 'finance.expenses.create', [], 'accounting.finance.post'],
+        ['Accounts & cash/bank', 'finance.accounts', [], 'accounting.finance.view'], ['Cash payable voucher', 'finance.vouchers.index', ['kind' => 'payment'], 'accounting.finance.view'],
+        ['Cash receipt voucher', 'finance.vouchers.index', ['kind' => 'receipt'], 'accounting.finance.view'], ['Company expense voucher', 'finance.vouchers.index', ['kind' => 'expense'], 'accounting.finance.view'],
     ],
 ];
 $leaf = fn ($label, $route, $parameters = [], $permission = null) => compact('label', 'route', 'parameters', 'permission');
@@ -143,7 +143,7 @@ $nestedModuleMenus = [
     ],
     'sales' => array_merge([$leaf('Direct sale', 'sales.direct-sale.create', [], 'sales.documents.manage'), $leaf('Sell warehouse stock', 'sales.create', ['kind' => 'dispatch', 'direct' => 1], 'sales.documents.manage')], collect(['order' => 'Sale orders', 'dispatch' => 'Sale dispatch', 'invoice' => 'Sale invoices', 'return' => 'Sale returns', 'credit' => 'Return credit notes'])->map(fn ($label, $kind) => $leaf($label, 'sales.index', ['kind' => $kind], 'sales.documents.view'))->values()->all(), [$leaf('Availability', 'sales.availability', [], 'sales.documents.view')]),
     'finance' => [
-        $group('Voucher', [$leaf('Company expense voucher', 'finance.expenses.create', [], 'accounting.finance.post'), $leaf('Cash payable voucher', 'finance.create', ['kind' => 'payment'], 'accounting.finance.post'), $leaf('Cash receipt voucher', 'finance.create', ['kind' => 'receipt'], 'accounting.finance.post')]),
+        $group('Voucher', [$leaf('Company expense voucher', 'finance.vouchers.index', ['kind' => 'expense'], 'accounting.finance.view'), $leaf('Cash payable voucher', 'finance.vouchers.index', ['kind' => 'payment'], 'accounting.finance.view'), $leaf('Cash receipt voucher', 'finance.vouchers.index', ['kind' => 'receipt'], 'accounting.finance.view')]),
         $group('Textile bill', [$leaf('Supplier bill', 'purchasing.bills.index', [], 'purchasing.documents.view'), $leaf('Direct Supplier Bill', 'finance.direct-supplier-bills.index', [], 'accounting.finance.view'), $leaf('Vendor bill', 'processing.bills.index', [], 'processing.documents.view'), $leaf('Direct Vendor Bill', 'finance.direct-vendor-bills.index', [], 'accounting.finance.view')]),
         $leaf('General ledger statement', 'finance.report', ['report' => 'ledger'], 'accounting.finance.view'), $leaf('General ledger journal', 'finance.index', [], 'accounting.finance.view'),
         $leaf('Unpaid bills', 'finance.report', ['report' => 'open'], 'accounting.finance.view'), $leaf('Accounts & cash/bank', 'finance.accounts', [], 'accounting.finance.view'),
@@ -161,7 +161,7 @@ $nestedModuleMenus = [
                         @foreach($nestedModuleMenus[$key] ?? [$leaf($label, $route, $parameters, $permission)] as $item)
                             @if(isset($item['children']))
                                 @php($visibleChildren = collect($item['children'])->filter(fn ($child) => !$child['permission'] || $user->hasPermissionTo($child['permission'])))
-                                @if($visibleChildren->isNotEmpty())<div class="relative" x-data="{childOpen:false}" @click.outside="childOpen=false"><button type="button" @click="childOpen=!childOpen" :aria-expanded="childOpen" class="whitespace-nowrap rounded-md px-3 py-2 text-xs text-slate-700 hover:bg-slate-50">{{ $item['label'] }} <span aria-hidden="true">▾</span></button><div x-cloak x-show="childOpen" class="absolute {{ in_array($key, ['sales','finance'], true) ? 'right-0' : 'left-0' }} z-50 mt-1 min-w-44 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-white p-1 shadow-xl">@foreach($visibleChildren as $child)<a target="_blank" rel="noopener" href="{{ route($child['route'], $child['parameters']) }}" class="block whitespace-nowrap rounded-md px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand">{{ $child['label'] }}</a>@endforeach</div></div>@endif
+                                @if($visibleChildren->isNotEmpty())<div class="relative" x-data="{childOpen:false}" @click.outside="childOpen=false"><button type="button" @click="childOpen=!childOpen" :aria-expanded="childOpen" class="whitespace-nowrap rounded-md px-3 py-2 text-xs text-slate-700 hover:bg-slate-50">{{ $item['label'] }} <span aria-hidden="true">▾</span></button><div x-cloak x-show="childOpen" class="absolute {{ in_array($key, ['sales','finance'], true) ? 'right-0' : 'left-0' }} z-50 mt-1 min-w-44 max-w-[calc(100vw-2rem)] rounded-lg border border-line bg-white p-1 shadow-xl">@foreach($visibleChildren as $child)<a @unless($child['route'] === 'finance.vouchers.index') target="_blank" rel="noopener" @endunless href="{{ route($child['route'], $child['parameters']) }}" class="block whitespace-nowrap rounded-md px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand">{{ $child['label'] }}</a>@endforeach</div></div>@endif
                             @elseif(!$item['permission'] || $user->hasPermissionTo($item['permission']))
                                 <a target="_blank" rel="noopener" href="{{ route($item['route'], $item['parameters']) }}" class="whitespace-nowrap rounded-md px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand">{{ $item['label'] }}</a>
                             @endif

@@ -14,6 +14,7 @@ use App\Models\Payment;
 use App\Models\PurchaseInvoiceLine;
 use App\Models\PurchaseInvoiceReceiptMatch;
 use App\Models\PurchaseReturnLine;
+use App\Models\Receipt;
 use App\Models\SettlementAllocation;
 use App\Models\StockMovement;
 use App\Models\User;
@@ -62,23 +63,21 @@ class FinanceTest extends TestCase
         $this->assertDatabaseHas('journal_entries', ['description' => '['.$autoReference.'] Staff refreshments paid from '.$this->bank->name]);
     }
 
-    public function test_finance_groups_voucher_links_for_users_with_post_access(): void
+    public function test_finance_groups_voucher_lists_and_requires_post_access_to_create(): void
     {
         $bill = $this->billItem()->journalLine->document;
-        $response = $this->get(route('finance.create', ['kind' => 'payment']))->assertOk();
-        $response->assertSee('aria-controls="finance-voucher-menu"', false);
-        $this->assertSame(1, preg_match('/id="finance-voucher-menu"[^>]*>(.*?)<\/div>/s', $response->getContent(), $menu));
-        $this->assertMatchesRegularExpression('/Company expense voucher.*Cash payable voucher.*Cash receipt voucher/s', $menu[1]);
-        $paymentUrl = preg_quote(route('finance.create', ['kind' => 'payment']), '~');
-        $this->assertMatchesRegularExpression('~href="'.$paymentUrl.'"\s+aria-current="page"~', $menu[1]);
+        $response = $this->get(route('finance.index'))->assertOk();
+        foreach (['expense', 'payment', 'receipt'] as $kind) {
+            $response->assertSee(route('finance.vouchers.index', $kind));
+        }
 
         $role = AccessRole::create(['code' => 'finance-menu-viewer', 'name' => 'Finance menu viewer']);
         $role->permissions()->attach(Permission::where('code', 'accounting.finance.view')->value('id'));
         $viewer = User::factory()->create();
         $viewer->accessRoles()->attach($role->id, ['assigned_by' => $this->admin->id]);
-        $this->actingAs($viewer)->get(route('finance.index'))->assertOk()
-            ->assertDontSee('finance-voucher-menu')->assertDontSee('finance-sidebar-voucher-links')
-            ->assertSee('General ledger statement');
+        $this->actingAs($viewer)->get(route('finance.vouchers.index', 'payment'))->assertOk()
+            ->assertSee('Cash payable vouchers')->assertDontSee('New cash payable voucher');
+        $this->get(route('finance.create', ['kind' => 'payment']))->assertForbidden();
         $this->get(route('finance.report', ['report' => 'open']))->assertOk()->assertSee($bill->number)
             ->assertSee($this->supplier->party->legal_name)->assertDontSee($this->item->name);
         $ledgerUrl = route('finance.report', ['report' => 'ledger', 'from' => $this->date, 'to' => $this->date]);
@@ -94,9 +93,102 @@ class FinanceTest extends TestCase
         $this->get($ledgerUrl)->assertOk()->assertSee($this->item->name)->assertSee('Billed 100 M');
     }
 
+    public function test_voucher_lists_return_after_confirm_and_support_audited_corrections(): void
+    {
+        $paymentList = route('finance.vouchers.index', 'payment');
+        $receiptList = route('finance.vouchers.index', 'receipt');
+        $expenseList = route('finance.vouchers.index', 'expense');
+        $bill = $this->billItem();
+        $input = $this->paymentData('1000', $bill->id);
+        $this->get($paymentList)->assertOk()->assertSee('New cash payable voucher')->assertDontSee('Who is this for?');
+        $this->get(route('finance.create', ['kind' => 'payment']))->assertOk()->assertSee('Who is this for?');
+        $this->post(route('finance.store'), $input + ['voucher_list' => 'payment'])->assertRedirect($paymentList);
+        $payment = Document::where('idempotency_key', $input['idempotency_key'])->firstOrFail();
+        $this->get($paymentList)->assertOk()->assertSee($payment->number)->assertSee('1000.0000');
+        $edit = route('finance.vouchers.edit', ['payment', $payment]);
+        $this->get($edit)->assertOk()->assertSee('The existing allocation is preselected');
+        $correction = array_replace($this->paymentData('700', $bill->id), ['correction_reason' => 'Correct the cash amount']);
+        $update = route('finance.vouchers.update', ['payment', $payment]);
+        $this->from($edit)->patch($update, array_replace($correction, ['apply_amount' => '1001']))->assertSessionHasErrors();
+        $this->assertSame('posted', $payment->fresh()->status);
+        $this->assertFalse(Document::where('reversal_of_document_id', $payment->id)->exists());
+        $this->patch($update, $correction)->assertRedirect($paymentList);
+        $this->patch($update, $correction)->assertRedirect($paymentList);
+        $this->assertSame('reversed', $payment->fresh()->status);
+        $this->assertSame('300.0000', $this->finance->outstanding($bill->id));
+        $replacement = Payment::where('gross_amount', '700')->firstOrFail()->document_id;
+        $this->get(route('finance.vouchers.delete', ['payment', $replacement]))->assertOk()->assertSee('Confirm reversal');
+        $this->delete(route('finance.vouchers.destroy', ['payment', $replacement]), [
+            'document_date' => $this->date, 'idempotency_key' => (string) Str::uuid(), 'correction_reason' => 'Duplicate voucher entry',
+        ])->assertRedirect($paymentList);
+        $this->assertSame('1000.0000', $this->finance->outstanding($bill->id));
+
+        $receiptInput = array_replace($this->paymentData('25'), ['kind' => 'receipt', 'voucher_list' => 'receipt']);
+        $this->post(route('finance.store'), $receiptInput)->assertRedirect($receiptList);
+        $receipt = Document::findOrFail(Receipt::firstOrFail()->document_id);
+        $this->get($receiptList)->assertOk()->assertSee($receipt->number)->assertDontSee($payment->number);
+        $this->get(route('finance.vouchers.edit', ['payment', $receipt]))->assertNotFound();
+
+        $expenseInput = [
+            'idempotency_key' => (string) Str::uuid(), 'document_date' => $this->date, 'bank_account_id' => $this->bank->id,
+            'new_expense_code' => '5391', 'new_expense_name' => 'Office snacks', 'amount' => '49', 'description' => 'Snacks for the office',
+        ];
+        $this->post(route('finance.expenses.store'), $expenseInput)->assertRedirect($expenseList);
+        $expense = Document::where('idempotency_key', $expenseInput['idempotency_key'])->firstOrFail();
+        $this->get($expenseList)->assertOk()->assertSee($expense->number)->assertSee('Office snacks')->assertDontSee($receipt->number);
+        $this->get(route('finance.vouchers.edit', ['expense', $expense]))->assertOk()->assertSee('Snacks for the office');
+        $this->patch(route('finance.vouchers.update', ['expense', $expense]), [
+            'idempotency_key' => (string) Str::uuid(), 'document_date' => $this->date, 'bank_account_id' => $this->bank->id,
+            'expense_account_id' => LedgerAccount::where('code', '5391')->value('id'), 'amount' => '59',
+            'description' => 'Corrected snacks expense', 'correction_reason' => 'Correct the expense amount',
+        ])->assertRedirect($expenseList);
+        $this->assertSame('reversed', $expense->fresh()->status);
+        $this->get($expenseList)->assertOk()->assertSee('59.0000')->assertSee('Reversed');
+    }
+
+    public function test_editing_a_voucher_carries_over_multiple_allocations_once(): void
+    {
+        $first = $this->billItem();
+        $second = $this->billItem();
+        $input = $this->paymentData('1200') + ['voucher_list' => 'payment', 'bill_payments' => [
+            ['open_item_id' => $first->id, 'amount' => '1000'],
+            ['open_item_id' => $second->id, 'amount' => '200'],
+        ]];
+        $list = route('finance.vouchers.index', 'payment');
+        $invalid = $input;
+        $invalid['bill_payments'][1]['amount'] = '1000.0001';
+        $invalid['amount'] = '2000.0001';
+        $this->from(route('finance.create', ['kind' => 'payment']))->post(route('finance.store'), $invalid)->assertSessionHasErrors();
+        $this->assertDatabaseCount('payments', 0);
+        $this->assertDatabaseCount('settlement_allocations', 0);
+        $this->assertSame('1000.0000', $this->finance->outstanding($first->id));
+
+        $this->post(route('finance.store'), $input)->assertRedirect($list)->assertSessionHasNoErrors();
+        $this->post(route('finance.store'), $input)->assertRedirect($list)->assertSessionHasNoErrors();
+        $payment = Document::where('idempotency_key', $input['idempotency_key'])->firstOrFail();
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertDatabaseHas('journal_lines', ['journal_entry_id' => $payment->id, 'ledger_account_id' => $this->bank->ledger_account_id, 'credit' => '1200.0000']);
+        $this->assertSame(1, $this->finance->activeAllocations($payment)->pluck('document_id')->unique()->count());
+        $this->assertSame('0.0000', $this->finance->outstanding($first->id));
+        $this->assertSame('800.0000', $this->finance->outstanding($second->id));
+        $this->get(route('finance.show', $payment))->assertOk()->assertSee('Payment allocations')
+            ->assertSee($first->journalLine->document->number)->assertSee($second->journalLine->document->number);
+
+        $edit = route('finance.vouchers.edit', ['payment', $payment]);
+        $update = route('finance.vouchers.update', ['payment', $payment]);
+        $this->get($edit)->assertOk()->assertSee('Existing allocations will carry over');
+        $correction = $this->paymentData('1250') + ['correction_reason' => 'Correct the payment amount', 'preserve_allocations' => '1'];
+        $this->patch($update, $correction)->assertRedirect($list)->assertSessionHasNoErrors();
+        $this->patch($update, $correction)->assertRedirect($list)->assertSessionHasNoErrors();
+        $this->assertSame('0.0000', $this->finance->outstanding($first->id));
+        $this->assertSame('800.0000', $this->finance->outstanding($second->id));
+        $this->assertSame(2, Payment::count());
+    }
+
     public function test_guided_party_forms_show_existing_advance_and_keep_advanced_form_available(): void
     {
         $bill = $this->billItem();
+        $this->billItem();
         $this->finance->confirm($this->admin->id, $this->paymentData('300'));
         foreach (['payment', 'receipt', 'settlement'] as $kind) {
             $response = $this->get('/accounting/finance/create?kind='.$kind)

@@ -19,6 +19,13 @@ Route::middleware(['auth', 'active.user'])->prefix('accounting')->name('accounti
 Route::middleware(['auth', 'active.user', 'permission:accounting.finance.view'])->prefix('accounting/finance')->name('finance.')->group(function () {
     $c = FinanceController::class;
     Route::get('/', [$c, 'index'])->name('index');
+    Route::prefix('vouchers/{kind}')->where(['kind' => 'payment|receipt|expense'])->name('vouchers.')->group(function () use ($c) {
+        Route::get('/', [$c, 'vouchers'])->name('index');
+        Route::get('/{document}/edit', [$c, 'voucherEdit'])->middleware(['permission:accounting.finance.post', 'permission:accounting.finance.reverse'])->name('edit');
+        Route::patch('/{document}', [$c, 'voucherUpdate'])->middleware(['permission:accounting.finance.post', 'permission:accounting.finance.reverse'])->name('update');
+        Route::get('/{document}/delete', [$c, 'voucherDelete'])->middleware('permission:accounting.finance.reverse')->name('delete');
+        Route::delete('/{document}', [$c, 'voucherDestroy'])->middleware('permission:accounting.finance.reverse')->name('destroy');
+    });
     Route::get('/expenses/create', [$c, 'expenseCreate'])->middleware('permission:accounting.finance.post')->name('expenses.create');
     Route::post('/expenses', [$c, 'expenseStore'])->middleware('permission:accounting.finance.post')->name('expenses.store');
     Route::get('/direct-vendor-bills', [DirectVendorBillController::class, 'index'])->name('direct-vendor-bills.index');

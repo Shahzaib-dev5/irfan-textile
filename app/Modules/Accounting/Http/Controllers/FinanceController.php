@@ -13,12 +13,14 @@ use App\Models\Document;
 use App\Models\JournalLine;
 use App\Models\LedgerAccount;
 use App\Models\Party;
+use App\Models\PartyOpenItem;
 use App\Models\PartyRole;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseInvoiceReceiptMatch;
 use App\Models\PurchaseReturnLine;
 use App\Models\SettlementAllocation;
 use App\Modules\Accounting\Http\Requests\FinanceRequest;
+use App\Modules\Accounting\Http\Requests\VoucherCorrectionRequest;
 use App\Modules\Accounting\Services\BankReconciliationService;
 use App\Modules\Accounting\Services\CompanyExpense;
 use App\Modules\Accounting\Services\FinanceAccounts;
@@ -26,6 +28,7 @@ use App\Modules\Accounting\Services\FinanceDocument;
 use App\Modules\Accounting\Services\FinanceReports;
 use App\Modules\Accounting\Services\FinanceService;
 use App\Modules\Accounting\Services\SupplierCreditService;
+use App\Modules\Accounting\Services\VoucherWorkspace;
 use App\Modules\Core\Services\TransactionDocumentRenderer;
 use App\Modules\Core\Services\TransactionListSummary;
 use App\Modules\Inventory\Services\InventoryGuard;
@@ -38,6 +41,12 @@ class FinanceController extends Controller
     public function expenseCreate(Request $request)
     {
         abort_unless($request->user()->hasPermissionTo('accounting.finance.post'), 403);
+
+        return $this->expenseForm();
+    }
+
+    private function expenseForm(?Document $correction = null, array $fields = [])
+    {
         $banks = BankAccount::with('ledgerAccount')->where('is_active', true)
             ->whereHas('ledgerAccount', fn ($q) => $q->where('is_active', true)->where('is_postable', true)
                 ->where('account_type', 'asset')->where('control_type', 'bank_cash'))
@@ -46,14 +55,62 @@ class FinanceController extends Controller
             ->where('account_type', 'expense')->where('control_type', 'none')->orderBy('code')->get();
         $defaultCashbox = $banks->firstWhere('account_kind', 'cash')?->id;
 
-        return view('module.accounting::finance.expense', compact('banks', 'expenses', 'defaultCashbox'));
+        return view('module.accounting::finance.expense', compact('banks', 'expenses', 'defaultCashbox', 'correction', 'fields'));
     }
 
     public function expenseStore(Request $request, CompanyExpense $service)
     {
-        $document = $service->confirm($request->user()->id, $request->all());
+        $service->confirm($request->user()->id, $request->all());
 
-        return redirect()->route('finance.show', $document)->with('status', 'Company expense voucher confirmed.');
+        return to_route('finance.vouchers.index', 'expense')->with('status', 'Company expense voucher confirmed.');
+    }
+
+    public function vouchers(Request $request, VoucherWorkspace $workspace, string $kind)
+    {
+        $filters = $request->validate(['search' => 'nullable|string|max:100']);
+        $query = $workspace->vouchers($kind)->with('journal.lines.account', 'journal.lines.party');
+        if ($kind === 'receipt') {
+            $query->select('documents.*')->addSelect([
+                'linked_sale' => $workspace->directSaleReceipts()->whereColumn('direct_receipt_document_id', 'documents.id'),
+            ]);
+        }
+        $documents = $query->when($filters['search'] ?? null, fn ($q, $search) => $q->where('number', 'like', '%'.$search.'%'))
+            ->orderByDesc('id')->paginate(30)->withQueryString();
+
+        return view('module.accounting::finance.vouchers', [
+            'kind' => $kind, 'title' => VoucherWorkspace::TITLES[$kind], 'documents' => $documents,
+        ]);
+    }
+
+    public function voucherEdit(Request $request, VoucherWorkspace $workspace, string $kind, Document $document)
+    {
+        $correction = $workspace->correctable($kind, $document)->where('status', 'posted')->firstOrFail();
+        $fields = $workspace->fields($kind, $correction);
+
+        return $kind === 'expense'
+            ? $this->expenseForm($correction, $fields)
+            : $this->financeForm($request, $kind, $correction, $fields);
+    }
+
+    public function voucherDelete(VoucherWorkspace $workspace, string $kind, Document $document)
+    {
+        $voucher = $workspace->correctable($kind, $document)->where('status', 'posted')->firstOrFail();
+
+        return view('module.accounting::finance.voucher-delete', compact('kind', 'voucher'));
+    }
+
+    public function voucherUpdate(VoucherCorrectionRequest $request, VoucherWorkspace $workspace, string $kind, Document $document)
+    {
+        $workspace->correct($request->user()->id, $kind, $document, $request->validated() + $request->all(), replace: true);
+
+        return to_route('finance.vouchers.index', $kind)->with('status', 'Voucher updated. The original and its reversal are in the journal.');
+    }
+
+    public function voucherDestroy(VoucherCorrectionRequest $request, VoucherWorkspace $workspace, string $kind, Document $document)
+    {
+        $workspace->correct($request->user()->id, $kind, $document, $request->validated(), replace: false);
+
+        return to_route('finance.vouchers.index', $kind)->with('status', 'Voucher reversed. Its history is retained.');
     }
 
     public function supplierCredit(Request $request)
@@ -100,6 +157,12 @@ class FinanceController extends Controller
             'opening' => 'accounting.finance.opening','reversal' => 'accounting.finance.reverse',default => 'accounting.finance.post'
         };
         abort_unless($request->user()->hasPermissionTo($permission), 403);
+
+        return $this->financeForm($request, $kind);
+    }
+
+    private function financeForm(Request $request, string $kind, ?Document $correction = null, array $fields = [])
+    {
         $accounts = LedgerAccount::where('is_active', true)->where('is_postable', true)->orderBy('code')->get();
         $banks = BankAccount::where('is_active', true)->whereHas('ledgerAccount', fn ($q) => $q
             ->where('is_active', true)->where('is_postable', true)
@@ -109,7 +172,16 @@ class FinanceController extends Controller
 
         $openItems = app(FinanceReports::class)->availableItems();
 
-        if (in_array($kind, ['payment', 'receipt', 'settlement']) && ! $request->boolean('advanced')) {
+        if ($correction && ($target = $fields['apply_to_open_item_id'])) {
+            $reopened = $openItems->firstWhere('id', $target);
+            if (! $reopened) {
+                $reopened = PartyOpenItem::with('journalLine.document', 'journalLine.party')->findOrFail($target);
+                $openItems->push($reopened);
+            }
+            $reopened->outstanding = bcadd($reopened->outstanding ?? '0', $fields['apply_amount'], 4);
+        }
+
+        if (! $correction && in_array($kind, ['payment', 'receipt', 'settlement']) && ! $request->boolean('advanced')) {
             $guide = [
                 'kind' => $kind,
                 'roles' => $roles->map(fn ($r) => ['id' => (string) $r->id, 'name' => $r->party->legal_name.' — '.$r->type->name, 'customer' => $r->type->code === 'customer'])->values(),
@@ -123,12 +195,18 @@ class FinanceController extends Controller
             return view('module.accounting::finance.guided', compact('kind', 'banks', 'guide'));
         }
 
-        return view('module.accounting::finance.form', compact('kind', 'accounts', 'banks', 'roles', 'openItems', 'defaultCashbox'));
+        return view('module.accounting::finance.form', compact('kind', 'accounts', 'banks', 'roles', 'openItems', 'defaultCashbox', 'correction', 'fields'));
     }
 
     public function store(FinanceRequest $request, FinanceService $service)
     {
         $doc = $service->confirm($request->user()->id, $request->validated());
+        $origin = $request->input('voucher_list');
+        $kind = $request->validated('kind');
+        if (in_array($origin, ['payment', 'receipt'], true) && in_array($kind, ['payment', 'receipt', 'settlement'], true)) {
+            return to_route('finance.vouchers.index', $kind === 'settlement' ? $origin : $kind)
+                ->with('status', $kind === 'settlement' ? 'Advance adjustment confirmed.' : 'Voucher '.$doc->number.' confirmed.');
+        }
 
         return redirect()->route('finance.show', $doc)->with('status', 'Confirmed once. Financial history is retained.');
     }
@@ -138,6 +216,12 @@ class FinanceController extends Controller
         abort_unless(app(FinancePolicy::class)->view(auth()->user(), $document), 403);
         $document->load('type', 'journal.lines.account', 'journal.lines.party', 'events');
         $allocations = SettlementAllocation::where('document_id', $document->id)->get();
+        $receiptVoucher = $document->type->code === 'finance_receipt';
+        $targetRelation = $receiptVoucher ? 'debitItem' : 'creditItem';
+        $cashApplications = ($receiptVoucher || $document->type->code === 'finance_payment') && $document->status === 'posted'
+            ? app(FinanceService::class)->activeAllocations($document)->with($targetRelation.'.journalLine.document')->get()
+                ->map(fn ($allocation) => ['number' => $allocation->{$targetRelation}->journalLine->document->number, 'amount' => $allocation->amount])
+            : collect();
         $reconciliation = BankReconciliation::find($document->id);
         $matches = BankReconciliationMatch::where('document_id', $document->id)->get();
 
@@ -152,7 +236,7 @@ class FinanceController extends Controller
             ? DirectSupplierBill::with('supplier.party', 'lines', 'replacedBill.document', 'replacement.document')->findOrFail($document->id)
             : null;
 
-        return view('module.accounting::finance.show', compact('document', 'allocations', 'reconciliation', 'matches', 'directVendorBill', 'directVendorSummary', 'directSupplierBill'));
+        return view('module.accounting::finance.show', compact('document', 'allocations', 'cashApplications', 'receiptVoucher', 'reconciliation', 'matches', 'directVendorBill', 'directVendorSummary', 'directSupplierBill'));
     }
 
     public function accounts(Request $request)

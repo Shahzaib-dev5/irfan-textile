@@ -79,6 +79,18 @@ class WarehouseAndPayrollPermissionsTest extends TestCase
         $this->postJson(route('hr-payroll.payroll.pay', 1))->assertForbidden();
     }
 
+    public function test_attendance_renders_for_hr_viewers_and_managers(): void
+    {
+        $viewer = $this->operator(['hr-payroll.view']);
+        $manager = $this->operator(['hr-payroll.view', 'hr-payroll.manage']);
+        $attendance = route('hr-payroll.attendance', ['date' => $this->date]);
+
+        $this->actingAs($viewer)->get($attendance)->assertOk()
+            ->assertSee('Entries for '.$this->date)->assertDontSee('Save attendance');
+        $this->actingAs($manager)->get($attendance)->assertOk()
+            ->assertSee('Entries for '.$this->date)->assertSee('Save attendance');
+    }
+
     public function test_permissions_page_role_selection_overrides_legacy_user_warehouse_assignments(): void
     {
         $operator = $this->operator(['warehouses.view', 'inventory.view', 'sales.documents.view', 'sales.documents.manage', 'sales.documents.confirm']);

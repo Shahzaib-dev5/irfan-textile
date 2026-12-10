@@ -1,5 +1,42 @@
 # Testing and validation
 
+## Cash receipt voucher allocations (2026-12-10)
+
+Five focused Finance and Sales tests passed on local MariaDB with 134
+assertions. They include a receipt applied to two invoices, partial balance,
+unallocated credit, over-allocation rejection, retry, reversal, and existing
+single-invoice receipt and payable flows. Six JavaScript tests passed. Chrome
+verified the guided payment and receipt fixtures on desktop and mobile.
+Blade compilation, PHP lint, and the Vite build passed.
+
+## Payable voucher amount display (2026-12-10)
+
+Six Finance JavaScript tests and the guided Finance HTTP test passed.
+Chrome verified the guided form on desktop and mobile, including grouped
+amounts, English words, pasted commas, overpayment validation and exact
+decimal form submissions. Blade compilation and the Vite build passed.
+
+## Payable voucher bill selection (2026-12-10)
+
+The Finance feature suite on local MariaDB passed 20 of 21 tests with 219
+assertions. The payable tests cover a single partial payment, one payment
+applied to two bills, rollback on overpayment, posting retries, and preserving
+allocations during corrections. The unrelated Textile Bill navigation test
+failed because it expects an element ID absent from the Finance index.
+
+All five Finance JavaScript tests and 20 Chrome fixtures passed. The guided
+screen passed on desktop and mobile, including form payloads for one bill,
+two bills and an advance adjustment. PHP lint, Blade compilation and the Vite
+build passed.
+
+## Finance voucher lists (2026-12-10)
+
+Five focused Finance tests passed with 107 assertions on local MariaDB.
+Coverage includes list and form access, redirects after confirmation,
+historical expenses, correction rollback, reversal and allocation unwind,
+multiple allocation carry-over and safe edit retries. The compiled Finance
+and navigation Blade templates passed PHP lint.
+
 ## Direct Supplier Bills (2026-12-09)
 
 On PHP 8.4.9 and isolated MariaDB 10.4.32, the Direct Supplier Bill, Direct Vendor

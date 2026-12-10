@@ -13,9 +13,13 @@ These current summaries are not historical as-of-date statements.
 
 Choose one action on the same screen:
 
-* Record actual money: choose cash/bank, enter the full amount and optionally choose
-  an unpaid item. The applied amount defaults to the lesser of money and outstanding
-  and remains editable. Excess stays on account. Cash/bank selection suggests cash
+* Record actual money: choose cash/bank. On a supplier or vendor payment, select
+  one or more bills and enter the amount to pay on each. The voucher total is
+  the sum of those amounts. For a payment on account, leave bills unselected
+  and enter the amount directly. For a customer receipt, enter the total received
+  and select any invoices to apply it to. Specify the amount for each invoice.
+  Any excess stays on the customer account. Refunds accept one optional
+  allocation. Cash/bank selection suggests cash
   or bank transfer; method remains editable for cheque/other. Customer refunds and
   supplier refunds select the opposite outstanding side correctly.
 * Adjust existing advance/credit: choose its source and an unpaid bill/invoice.

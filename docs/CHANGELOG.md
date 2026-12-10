@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-10 - Multiple invoices on Cash receipt vouchers
+
+- Apply one customer receipt to multiple invoices and keep any unallocated
+  amount on account.
+- Show comma-separated amounts and English words on entry and invoice
+  allocations on the posted voucher.
+
+## 2026-12-10 - Payable voucher amount display
+
+- Show comma separators on the guided Payable Voucher and spell out each
+  payment and the voucher total in English.
+
+## 2026-12-10 - Payable voucher bill selection
+
+- Pay one or more bills for a supplier or vendor in one cash or bank payment.
+- Enter a full or partial amount for each bill and review the combined payment
+  and per-bill balances before confirming.
+- See the bill references and applied amounts on the posted voucher.
+
+## 2026-12-10 - Finance voucher lists
+
+- Open payment, receipt and company expense lists from the Voucher menu.
+- Confirm new vouchers and return to the list. Edit through reversal and
+  replacement, or delete through reversal while keeping the original history.
+
 ## 2026-12-09 - Warehouse and Payroll authorization
 
 - Added separate HR and Payroll role checkboxes and per-user warehouse assignments.
