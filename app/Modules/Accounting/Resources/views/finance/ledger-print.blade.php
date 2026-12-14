@@ -44,16 +44,15 @@
 <body>
 @php
     $supplierSummary = $result['supplierSummary'];
-    $amount = static function (string $value, string $prefix = ''): string {
+    $amount = static function (string $value): string {
         if (bccomp($value, '0', 4) === 0) {
             return '';
         }
 
-        [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '');
+        [$whole, $fraction] = array_pad(explode('.', ltrim($value, '+-'), 2), 2, '');
 
-        return $prefix.preg_replace('/\B(?=(\d{3})+(?!\d))/', ',', $whole).'.'.str_pad(rtrim($fraction, '0'), 2, '0');
+        return preg_replace('/\B(?=(\d{3})+(?!\d))/', ',', $whole).'.'.str_pad(rtrim($fraction, '0'), 2, '0');
     };
-    $balance = static fn (string $value): string => $amount($payableView ? bcsub('0', $value, 4) : $value);
 @endphp
 @if($preview)
     <div class="print-actions"><button type="button" onclick="window.print()">Print / Save PDF</button></div>
@@ -95,7 +94,7 @@
         </tr>
     </thead>
     <tbody>
-        <tr class="summary"><th colspan="4" scope="row">Opening balance</th><td class="amount">{{ $balance($result['opening']) }}</td></tr>
+        <tr class="summary"><th colspan="4" scope="row">Opening balance</th><td class="amount">{{ $amount($result['opening']) }}</td></tr>
         @forelse($result['rows'] as $row)
             @php
                 $description = $row->description ?: '';
@@ -113,9 +112,9 @@
                         @endif
                     @endforeach
                 </td>
-                <td class="amount">{{ $amount($row->debit, $payableView ? '-' : '+') }}</td>
-                <td class="amount">{{ $amount($row->credit, $payableView ? '+' : '-') }}</td>
-                <td class="amount">{{ $balance($row->running) }}</td>
+                <td class="amount">{{ $amount($row->debit) }}</td>
+                <td class="amount">{{ $amount($row->credit) }}</td>
+                <td class="amount">{{ $amount($row->running) }}</td>
             </tr>
         @empty
             <tr><td colspan="5">No ledger entries for this period.</td></tr>
@@ -123,7 +122,7 @@
         @if(! $supplierSummary || $supplierSummary['includesCustomerActivity'])
             <tr class="summary">
                 <th colspan="4" scope="row">{{ $supplierSummary ? 'Closing ledger balance' : 'Closing balance' }}</th>
-                <td class="amount">{{ $balance($result['rows']->last()?->running ?? $result['opening']) }}</td>
+                <td class="amount">{{ $amount($result['rows']->last()?->running ?? $result['opening']) }}</td>
             </tr>
         @endif
     </tbody>
@@ -142,7 +141,7 @@
             @if(bccomp($supplierSummary['opening'], '0', 4) !== 0)
                 <tr>
                     <th scope="row">Opening supplier balance ({{ str_starts_with($supplierSummary['opening'], '-') ? 'Dr.' : 'Cr.' }})</th>
-                    <td>PKR {{ $amount(ltrim($supplierSummary['opening'], '-')) }}</td>
+                    <td>PKR {{ $amount($supplierSummary['opening']) }}</td>
                 </tr>
             @endif
             <tr><th scope="row">Total purchases and bills</th><td>{{ $amount($supplierSummary['purchases']) }}</td></tr>
@@ -152,7 +151,7 @@
             @endif
             <tr class="payable">
                 <th scope="row">{{ $closingLabel }}</th>
-                <td>@if($side !== 0)PKR {{ $amount(ltrim($supplierSummary['closing'], '-')) }}@endif</td>
+                <td>@if($side !== 0)PKR {{ $amount($supplierSummary['closing']) }}@endif</td>
             </tr>
         </tbody>
     </table>

@@ -7,6 +7,7 @@
         <a href="{{ route('finance.direct-vendor-bills.create') }}" class="rounded-lg bg-brand px-4 py-2 text-sm text-white">New Direct Vendor Bill</a>
     @endif
 </div>
+@if(session('status'))<p role="status" class="mt-4 rounded-lg bg-emerald-50 p-3 text-sm">{{ session('status') }}</p>@endif
 <div class="finance mt-5 overflow-x-auto rounded-xl border border-line bg-white">
     <table class="w-full text-left text-sm">
         <thead><tr>@foreach(['Bill', 'Date', 'Vendor', 'Reference', 'Fabric / service', 'Total PKR', 'Status', 'PDF'] as $label)<th scope="col" class="p-3">{{ $label }}</th>@endforeach</tr></thead>

@@ -56,9 +56,12 @@ class DirectVendorBillTest extends TestCase
         $data = $this->billData(['payment_amount' => '600', 'bank_account_id' => $this->bank->id]);
         $this->get(route('finance.index'))->assertOk()->assertSee(route('finance.direct-vendor-bills.index'));
         $this->get(route('finance.direct-vendor-bills.create'))->assertOk()->assertSee('Pay now (optional)')->assertSee('Fabric component');
-        $response = $this->post(route('finance.direct-vendor-bills.store'), $data)->assertSessionHasNoErrors();
+        $this->post(route('finance.direct-vendor-bills.store'), $data)
+            ->assertSessionHasNoErrors()->assertRedirectToRoute('finance.direct-vendor-bills.index');
         $document = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
-        $response->assertRedirect(route('finance.show', $document));
+        $this->get(route('finance.direct-vendor-bills.index'))->assertOk()
+            ->assertSee('Direct vendor bill confirmed.')->assertSee($document->number)
+            ->assertSee('DIRECT-123')->assertSee('Dupatta')->assertSee('100 M');
         $bill = DirectVendorBill::findOrFail($document->id);
         $this->assertSame('2000.0000', $bill->total_pkr);
         $this->assertSame(['1800.0000', '200.0000'], $bill->lines->pluck('net_pkr')->all());
@@ -70,12 +73,10 @@ class DirectVendorBillTest extends TestCase
         $this->assertSame(['2000.0000', '0.0000'], $ledger->pluck('credit')->all());
         $this->assertSame(['0.0000', '600.0000'], $ledger->pluck('debit')->all());
         $this->assertSame(0, StockMovement::count());
-        $this->post(route('finance.direct-vendor-bills.store'), $data)->assertRedirect(route('finance.show', $document));
+        $this->post(route('finance.direct-vendor-bills.store'), $data)->assertRedirectToRoute('finance.direct-vendor-bills.index');
         $this->assertDatabaseCount('direct_vendor_bills', 1);
         $this->assertDatabaseCount('payments', 1);
         $this->assertDatabaseCount('settlement_allocations', 1);
-        $this->get(route('finance.direct-vendor-bills.index'))->assertOk()->assertSee($document->number)->assertSee('DIRECT-123')
-            ->assertSee('Dupatta')->assertSee('100 M');
         $this->get(route('finance.report', ['report' => 'open']))->assertOk()->assertSee('Dupatta')->assertSee('100 M');
         $this->get(route('finance.show', $document))->assertOk()->assertSee('Dupatta')->assertSee('Outstanding PKR 1400.0000');
         $this->get(route('finance.document', [$document, 'print']))->assertOk()->assertSee('Dyeing - navy blue batch')->assertSee('1400.0000');

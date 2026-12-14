@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-14 - Ledger export amounts
+
+- Removed plus and minus signs from amounts in ledger print and PDF exports.
+
+## 2026-12-14 - Direct bill confirmation
+
+- Confirming a new Direct Supplier Bill or Direct Vendor Bill returns to its
+  bill list and shows a confirmation message.
+
 ## 2026-12-14 - Money Transfer
 
 - Added an internal cashbox and bank transfer screen with posted balances,

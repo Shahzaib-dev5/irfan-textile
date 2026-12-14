@@ -37,7 +37,11 @@ class DirectSupplierBillTest extends TestCase
             file_put_contents($directory.'/direct-supplier-bill.html', $form->getContent());
         }
         $document = $this->postBill($data);
-        $this->post(route('finance.direct-supplier-bills.store'), $data)->assertRedirect(route('finance.show', $document));
+        $previewUrl = route('finance.document', [$document, 'pdf-view']);
+        $this->get(route('finance.direct-supplier-bills.index'))->assertOk()
+            ->assertSee('Direct supplier bill confirmed.')->assertSee($document->number)
+            ->assertSee('Textile supplier')->assertSee('12.5 m')->assertSee($previewUrl);
+        $this->postBill($data);
         $this->assertDatabaseCount('direct_supplier_bills', 1);
         $this->assertDatabaseCount('stock_movements', 0);
         $this->assertDatabaseCount('payments', 0);
@@ -47,8 +51,6 @@ class DirectSupplierBillTest extends TestCase
         $this->assertSame($data['document_date'], $document->document_date->toDateString());
         $this->assertSame('335.0000', $document->journal->total_debit);
         $this->assertSame('335.0000', $this->finance->outstanding(PartyOpenItem::sole()->id));
-        $previewUrl = route('finance.document', [$document, 'pdf-view']);
-        $this->get(route('finance.direct-supplier-bills.index'))->assertOk()->assertSee('Textile supplier')->assertSee('12.5 m')->assertSee($previewUrl);
         $this->get(route('finance.show', $document))->assertOk()->assertSee('Cotton lawn')->assertSee('Delete bill')->assertSee($previewUrl);
         $this->get(route('finance.report', ['report' => 'party', 'party' => $this->supplier->party_id, 'from' => $data['document_date']]))
             ->assertOk()->assertSee($document->number)->assertSee('335.0000');
@@ -121,11 +123,10 @@ class DirectSupplierBillTest extends TestCase
 
     private function postBill(array $data): Document
     {
-        $response = $this->post(route('finance.direct-supplier-bills.store'), $data)->assertSessionHasNoErrors();
-        $document = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
-        $response->assertRedirect(route('finance.show', $document));
+        $this->post(route('finance.direct-supplier-bills.store'), $data)
+            ->assertSessionHasNoErrors()->assertRedirectToRoute('finance.direct-supplier-bills.index');
 
-        return $document;
+        return Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
     }
 
     private function billData(array $overrides = []): array

@@ -38,8 +38,8 @@ class DirectVendorBillController extends Controller
 
     public function store(DirectVendorBillRequest $request, DirectVendorBilling $billing)
     {
-        $bill = $billing->confirm($request->user()->id, $request->validated());
+        $billing->confirm($request->user()->id, $request->validated());
 
-        return to_route('finance.show', $bill)->with('status', 'Direct vendor bill confirmed.');
+        return to_route('finance.direct-vendor-bills.index')->with('status', 'Direct vendor bill confirmed.');
     }
 }

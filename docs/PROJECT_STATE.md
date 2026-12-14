@@ -1,3 +1,9 @@
+## Direct bill confirmation (2026-12-14)
+
+Confirming a new Direct Supplier Bill or Direct Vendor Bill opens its Finance
+list with a success message. The newest bills appear first and their numbers
+open the voucher details. No database migration is required.
+
 ## Transaction and ledger pagination (2026-12-14)
 
 Voucher, invoice, bill and operational document lists show 10 records per

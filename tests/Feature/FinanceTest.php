@@ -145,9 +145,10 @@ class FinanceTest extends TestCase
 
         $this->get(route('finance.report', $filters + ['format' => 'print', 'page' => 2]))->assertOk()
             ->assertSeeInOrder(['Sales office:', '0300-1111111', 'Accounts office:', '0300-2222222', '>Debit</th>', '>Credit</th>', 'Opening balance'], false)
-            ->assertSee('<td class="amount">+1,234.5678</td>', false)
-            ->assertSeeInOrder(['-234.5678', '1,000.00', 'Closing balance'])
+            ->assertSee('<td class="amount">1,234.5678</td>', false)
+            ->assertSeeInOrder(['<td class="amount">234.5678</td>', '1,000.00', 'Closing balance'], false)
             ->assertSee('<td class="amount"></td>', false)
+            ->assertDontSee('>+1,234.5678</td>', false)->assertDontSee('>-234.5678</td>', false)
             ->assertDontSee('0.0000')->assertDontSee('Running net')
             ->assertDontSee($opening->number)->assertDontSee($payment->number)->assertDontSee('Test equity');
 
@@ -179,8 +180,8 @@ class FinanceTest extends TestCase
         $this->get(route('finance.report', $filters))->assertOk()
             ->assertSee('-400.0000')->assertDontSee('Payable to Textile supplier');
         $this->get(route('finance.report', $filters + ['format' => 'print']))->assertOk()
-            ->assertSeeInOrder(['Closing ledger balance', '-400.00', 'Total purchases and bills', '1,000.00',
-                'Total payments', '400.00', 'Payable to Textile supplier', 'PKR 600.00']);
+            ->assertSeeInOrder(['Closing ledger balance', '<td class="amount">400.00</td>', 'Total purchases and bills', '1,000.00',
+                'Total payments', '400.00', 'Payable to Textile supplier', 'PKR 600.00'], false);
         $this->get(route('finance.report', $filters + ['format' => 'print', 'account' => $receivable]))->assertOk()
             ->assertDontSee('Payable to Textile supplier');
 
@@ -188,16 +189,16 @@ class FinanceTest extends TestCase
         $this->get(route('finance.report', $supplierPrint))->assertOk()
             ->assertSeeInOrder([
                 'Opening balance',
-                '<td class="amount">+1,000.00</td>',
                 '<td class="amount">1,000.00</td>',
-                '<td class="amount">-400.00</td>',
+                '<td class="amount">1,000.00</td>',
+                '<td class="amount">400.00</td>',
                 '<td class="amount">600.00</td>',
                 'Payable to Textile supplier',
             ], false);
 
         $this->finance->confirm($this->admin->id, $this->paymentData('700'));
         $this->get(route('finance.report', $supplierPrint))->assertOk()
-            ->assertSeeInOrder(['<td class="amount">-700.00</td>', '<td class="amount">-100.00</td>', 'Advance / debit balance with Textile supplier', 'PKR 100.00'], false)
+            ->assertSeeInOrder(['<td class="amount">700.00</td>', '<td class="amount">100.00</td>', 'Advance / debit balance with Textile supplier', 'PKR 100.00'], false)
             ->assertDontSee('Closing ledger balance');
     }
 

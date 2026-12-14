@@ -36,11 +36,9 @@ filtered date range, regardless of the current screen page.
 The export shows Date, Description, Debit, Credit and Balance. The
 description includes available transaction details. The compact header shows
 Company Settings contacts with their labels, plus the selected party or
-account. Zero amounts are blank. On a supplier payable export, credits
-carry a plus sign and increase the amount owed. Debits carry a minus sign
-and reduce it. The payable balance is positive for an amount due and
-negative for an advance or debit balance. Other ledger exports show debits
-as plus and credits as minus against the signed ledger balance.
+account. Debit, Credit and Balance display amounts without plus or minus
+signs. Zero amounts are blank. On a supplier payable export, credits
+increase the amount owed and debits reduce it.
 
 With a party selected, the export shows a supplier summary when the filtered
 ledger includes payable-account activity or an earlier balance. It shows net
@@ -338,6 +336,9 @@ Enter a PKR rate per unit and any line discount in PKR. The supplier invoice
 reference is optional. When supplied, it is checked against posted direct and
 receipt-matched bills for the same supplier role.
 
+Confirm returns to the Direct Supplier Bills list with a success message.
+Select the bill number to open its details.
+
 Confirmation debits Direct textile purchases (5124) and credits supplier
 payable. The net amount appears in the supplier ledger and open payables.
 This entry assumes the purchase is to be expensed on the selected date and the
@@ -371,6 +372,9 @@ configured service unit, PKR rate, optional line discount and description. The
 server calculates the net amount for each line and the bill total. A supplied
 invoice reference is unique per vendor for this workflow. If due date is blank,
 the bill date is used.
+
+Confirm returns to the Direct Vendor Bills list with a success message.
+Select the bill number to open its details.
 
 Confirm debits Direct vendor services and credits the existing supplier payable
 account for the vendor. Pay now is optional and can apply a full or partial cash

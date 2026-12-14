@@ -27,9 +27,9 @@ class DirectSupplierBillController extends Controller
 
     public function store(DirectSupplierBillRequest $request, DirectSupplierBilling $billing)
     {
-        $bill = $billing->confirm($request->user()->id, $request->validated());
+        $billing->confirm($request->user()->id, $request->validated());
 
-        return to_route('finance.show', $bill)->with('status', 'Direct supplier bill confirmed.');
+        return to_route('finance.direct-supplier-bills.index')->with('status', 'Direct supplier bill confirmed.');
     }
 
     public function edit(DirectSupplierBill $bill)

@@ -1,5 +1,12 @@
 # Testing and validation
 
+## Direct bill confirmation (2026-12-14)
+
+The Direct Supplier Bill and Direct Vendor Bill feature tests assert that
+confirmation returns to the corresponding list, which shows the success
+message and bill number. Repeating the submission still posts a single bill.
+Both suites passed on PHP 8.4.9 with 6 tests and 145 assertions.
+
 ## Transaction and ledger pagination (2026-12-14)
 
 Fourteen focused Finance and operational workspace tests passed. With 21
