@@ -16,7 +16,7 @@ class DirectVendorBillController extends Controller
     public function index()
     {
         $bills = DirectVendorBill::with('document', 'vendor.party', 'lines')
-            ->latest('document_id')->paginate(25);
+            ->latest('document_id')->paginate(10);
         $summaries = app(TransactionListSummary::class)->forDirectVendorBills($bills);
 
         return view('module.accounting::direct-vendor-bills.index', compact('bills', 'summaries'));

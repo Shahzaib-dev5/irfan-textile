@@ -1,5 +1,52 @@
 # Testing and validation
 
+## Transaction and ledger pagination (2026-12-14)
+
+Fourteen focused Finance and operational workspace tests passed. With 21
+payments, voucher filters survived page navigation, the ledger retained its
+running balance on page two, and the print view still returned all filtered
+rows. The Purchasing test verifies the existing overview redirect and the
+10-record order page size.
+
+## Money Transfer (2026-12-14)
+
+Four feature tests passed with 64 assertions. They cover posted balances,
+cashbox and bank transfers, idempotent confirmation, journal direction,
+printable vouchers, reversals, invalid accounts, insufficient and backdated
+funds, and Finance permissions. A combined Finance run on PHP 8.4.9 and
+isolated MariaDB passed 26 of 27 tests. The existing Textile Bill menu test
+expects a legacy menu ID in the disabled Finance subtabs.
+
+The Laravel migration was exercised by the fresh test schema. The standalone
+MySQL script was also imported twice into the isolated MariaDB schema and
+produced one `MT` document type and one migration registration. Its read-only
+balance query returned the configured cashbox.
+The 404 follow-up verified that a missing voucher type displays a setup
+message and records no voucher. All five Money Transfer tests passed with
+72 assertions. Local activation recorded batch 27, with 104 documents and
+120 journal lines before and after.
+
+## Company logo and favicon (2026-12-14)
+
+The branding checks upload PNG, JPEG and WebP through Company Settings and
+verify the dashboard, settings preview, guest sign-in page, favicon, browser
+cache revalidation and document logo. An invalid stored path falls back to
+the bundled icon. The identity, foundation, Direct Sale, PDF layout and
+focused Finance export runs passed 29 tests with 292 assertions on PHP 8.4.9
+and the isolated MariaDB test schema. The combined PDF test run used a 512 MB
+PHP CLI memory limit.
+
+## Sale invoice previous outstanding (2026-12-14)
+
+The Direct Sale feature test checks a zero opening balance, successive sales
+on the same day, an earlier partial receipt and PDF download. The Finance
+Sales integration test checks that a dispatch-matched invoice reprint keeps
+the previous balance after a later multi-invoice receipt. The invoice checks
+passed on PHP 8.4.9 and the isolated MariaDB test schema. Direct Sale and
+dispatch-matched PDF samples were rendered and inspected. The broader run
+passed 11 of 12 tests. The Wholesale workspace test expects a 200 response
+from `/sales`, whose existing route redirects to the Sales list.
+
 ## Party selector search (2026-12-10)
 
 Blade compilation and the Vite build passed. Ten focused PHP tests and six

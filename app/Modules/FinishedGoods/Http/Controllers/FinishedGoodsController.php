@@ -48,7 +48,7 @@ class FinishedGoodsController extends Controller
     {
         $this->authorize('finished-goods.viewAny');
         $f = $r->validate(['q' => 'nullable|string|max:100', 'status' => 'nullable|in:draft,posted,cancelled']);
-        $records = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'finished-goods'))->when($f['q'] ?? null, fn ($q, $v) => $q->where('number', 'like', '%'.$v.'%'))->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v))->latest('id')->paginate(20)->withQueryString();
+        $records = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'finished-goods'))->when($f['q'] ?? null, fn ($q, $v) => $q->where('number', 'like', '%'.$v.'%'))->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v))->latest('id')->paginate(10)->withQueryString();
 
         $summaries = app(TransactionListSummary::class)->forDocuments($records);
 
@@ -92,7 +92,7 @@ class FinishedGoodsController extends Controller
     {
         $this->authorize('finished-goods.viewAny');
 
-        return view('module.finished-goods::batches', ['records' => ManufacturingBatch::with('document', 'bom.variant.item', 'bom.variant.design', 'bom.variant.color')->whereHas('document', fn ($q) => $q->where('status', 'posted'))->latest('document_id')->paginate(20)]);
+        return view('module.finished-goods::batches', ['records' => ManufacturingBatch::with('document', 'bom.variant.item', 'bom.variant.design', 'bom.variant.color')->whereHas('document', fn ($q) => $q->where('status', 'posted'))->latest('document_id')->paginate(10)]);
     }
 
     public function costing(Document $document, ActualCosting $c)

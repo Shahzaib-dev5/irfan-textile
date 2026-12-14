@@ -1,5 +1,24 @@
 # Deployment
 
+## Money Transfer
+
+Deploy the Accounting service, routes, request and Blade views together.
+Install `2026_12_14_000001_add_money_transfer_document_type` through Laravel
+or import the [standalone MySQL script](../database/sql/2026_12_14_money_transfer.sql)
+in phpMyAdmin. The script registers the migration, verifies the `MT` document
+type and includes a read-only balance query. The update adds one configuration
+row and uses existing Finance permissions. The first voucher for a year creates
+its sequence through the normal posting workflow. Refresh cached routes and
+views when deploying to a cache-enabled installation.
+
+## Company logo and favicon
+
+Deploy the Core branding service, routes and Blade views together and refresh
+cached routes and views. On deployments that copy files over an existing
+release, remove the old empty `public/favicon.ico` so the web server forwards
+`/favicon.ico` to Laravel. Existing uploads stay in the configured local
+storage disk under `company/branding`. No migration or asset build is needed.
+
 ## Party selector search
 
 Deploy the shared party search component and the updated module views.

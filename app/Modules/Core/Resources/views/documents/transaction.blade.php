@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <title>{{ $title }} - {{ $document->number ?? 'Draft' }}</title>
+    @if($printable)<link rel="icon" href="{{ app(\App\Modules\Core\Services\CompanyBranding::class)->webUrl() }}">@endif
     <style>
         @page { size: A4 portrait; margin: 26pt 30pt 48pt; }
         * { box-sizing: border-box; }
@@ -33,6 +34,8 @@
         .notice { margin: 12pt 0; padding: 8pt 10pt; color: #745311; background: #fff7e5; border: 1pt solid #e9d8a8; }
         .meta { width: 100%; margin: 14pt 0 17pt; border-collapse: separate; border-spacing: 5pt; }
         .meta td { width: 50%; padding: 7pt 9pt; vertical-align: top; background: #f5f8f6; border: 1pt solid #e4ece7; }
+        .direct-sale-invoice .meta { margin: 10pt 0 12pt; border-spacing: 5pt 3pt; }
+        .direct-sale-invoice .meta td { padding: 4pt 9pt; }
         .meta .meta-label { display: block; margin-bottom: 3pt; color: #72847d; font-size: 7pt; text-transform: uppercase; letter-spacing: .5pt; }
         .meta .meta-value { color: #263f37; font-size: 8.5pt; word-wrap: break-word; }
         .meta .meta-value { font-weight: bold; }

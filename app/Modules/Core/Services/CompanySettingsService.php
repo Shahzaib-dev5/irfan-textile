@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class CompanySettingsService
 {
@@ -16,6 +17,9 @@ class CompanySettingsService
     public function update(array $data, User $actor, ?UploadedFile $logo = null): Company
     {
         $storedPath = $logo?->store('company/branding', 'local');
+        if ($storedPath === false) {
+            throw ValidationException::withMessages(['logo' => 'The logo could not be saved. Please try again.']);
+        }
 
         try {
             return DB::transaction(function () use ($data, $actor, $storedPath): Company {

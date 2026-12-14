@@ -1,5 +1,31 @@
 # Phase 12 — Accounting and finance
 
+Voucher lists, transfer history, open items and bank statement history show
+10 rows per page. General Ledger, General Ledger Journal and Party Statement
+show 20 rows per page. Ledger print and PDF include the full filtered period.
+
+## Money Transfer
+
+Open **Finance → Money Transfer** to see the posted PKR balance of each
+configured cashbox and bank account. Balances come from the ledger through
+the current business date. To record a movement, choose two different active
+accounts, enter the date and amount, and select **Confirm transfer**. Cashbox
+to cashbox, cashbox to bank, bank to cashbox and bank to bank all use the same
+form. Enter an optional deposit slip or bank reference with the transaction.
+
+The voucher credits the source and debits the destination for the same amount.
+Confirmation requires an open accounting period, honors bank reconciliation,
+and checks the source funds for the selected date and subsequent posted dates.
+The screen records money already moved between company accounts. Finance
+viewers can see balances and history. Posting and reversals use the existing
+Finance permissions. Open a voucher from **Transfer history** for its journal,
+PDF or reversal.
+
+Setup adds the `finance_money_transfer` document type with prefix `MT`.
+Existing `bank_accounts`, `documents`, `journal_entries`, and `journal_lines`
+provide the source, destination, amounts and history. The migration adds
+configuration only. [MySQL script](../database/sql/2026_12_14_money_transfer.sql)
+
 ## Print or download a ledger
 
 Open **General ledger** or **Party statement**, set the filters, and select

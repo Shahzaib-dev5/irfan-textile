@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <title>{{ $reportTitle }}</title>
+    @if($preview)<link rel="icon" href="{{ app(\App\Modules\Core\Services\CompanyBranding::class)->webUrl() }}">@endif
     <style>
         @page { size: A4 portrait; margin: 10mm 11mm 14mm; }
         body { margin: 0; background: #fff; color: #172721; font: 8.5pt/1.2 "DejaVu Sans", Arial, sans-serif; }

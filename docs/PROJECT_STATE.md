@@ -1,3 +1,34 @@
+## Transaction and ledger pagination (2026-12-14)
+
+Voucher, invoice, bill and operational document lists show 10 records per
+page. Finance, party, customer and stock ledger screens show 20 entries
+per page. Ledger exports include the full filtered date range.
+
+## Money Transfer (2026-12-14)
+
+Finance includes a dedicated transfer screen with PKR book balances,
+confirmation and voucher history. A transfer posts one balanced cash/bank
+journal and can use the existing reversal workflow. The additive migration
+registers the `MT` document type and has a standalone MySQL equivalent.
+The local migration ran in batch 27. Document and journal-line counts matched
+before and after. A missing or inactive voucher type now shows a setup message
+on the transfer page and blocks confirmation.
+See [Finance guide](ACCOUNTING_FINANCE.md#money-transfer).
+
+## Company logo across the ERP (2026-12-14)
+
+Upload a logo under **Company settings** and save. The existing logo setting
+now drives the dashboard and module headers, sign-in screen, browser favicon,
+settings preview and branded documents. Browser logo URLs change on each
+replacement. The bundled artwork remains the fallback. There is no migration.
+
+## Previous outstanding on sale invoices (2026-12-14)
+
+Direct Sale and dispatch-matched invoice downloads and A4 previews show the
+customer's net receivable before the invoice posted. The amount comes from
+the existing ledger and can be calculated for historical invoices. No schema
+change is required. See [Sales guide](SALES.md#previous-outstanding-on-sale-invoices).
+
 ## Party selector search (2026-12-10)
 
 Finance, Purchasing, Inventory, Processing, Sales and Party Management use

@@ -2,8 +2,11 @@
 
 namespace App\Modules\Accounting\Services;
 
+use App\Models\Document;
+use App\Models\JournalLine;
 use App\Models\LedgerAccount;
 use App\Models\PartyOpenItem;
+use App\Models\PartyRole;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -21,6 +24,21 @@ class FinanceReports
     public function lines(string $asOf)
     {
         return DB::table('journal_lines as l')->join('documents as d', 'd.id', '=', 'l.journal_entry_id')->join('ledger_accounts as a', 'a.id', '=', 'l.ledger_account_id')->whereIn('d.status', ['posted', 'reversed'])->whereDate('d.document_date', '<=', $asOf);
+    }
+
+    public function customerReceivableBeforeInvoice(PartyRole $customer, Document $invoice): string
+    {
+        // Journal line IDs follow posting order, even when a saved draft is confirmed later.
+        $firstInvoiceLine = JournalLine::where('journal_entry_id', $invoice->id)->min('id');
+        $balance = $this->lines($invoice->document_date->toDateString())
+            ->where('a.control_type', 'party_receivable')
+            ->where('l.party_id', $customer->party_id)
+            ->where('l.party_role_id', $customer->id)
+            ->when($firstInvoiceLine !== null, fn ($query) => $query->where('l.id', '<', $firstInvoiceLine))
+            ->selectRaw('COALESCE(SUM(l.debit - l.credit), 0) AS balance')
+            ->value('balance');
+
+        return bcadd((string) $balance, '0', 4);
     }
 
     public function trial(string $asOf): array
@@ -82,7 +100,7 @@ class FinanceReports
         }
         $q->whereDate('d.document_date', '>=', $from)->orderBy('d.document_date')->orderBy('d.id')->orderBy('l.line_no');
         $columns = ['l.*', 'd.number', 'd.document_date', 'a.code', 'a.name', 'a.control_type'];
-        $rows = $allRows ? $q->get($columns) : (clone $q)->paginate(100, $columns)->withQueryString();
+        $rows = $allRows ? $q->get($columns) : (clone $q)->paginate(20, $columns)->withQueryString();
         $running = $opening;
         if (! $allRows && $rows->firstItem() > 1) {
             $running = bcadd($opening, (string) DB::query()->fromSub(
@@ -135,7 +153,7 @@ class FinanceReports
         if ($control) {
             $q->whereHas('journalLine.account', fn ($q) => $q->where('control_type', $control));
         }
-        $items = $q->orderBy('due_on')->paginate(100)->withQueryString();
+        $items = $q->orderBy('due_on')->orderBy('id')->paginate(10)->withQueryString();
         foreach ($items as $i) {
             $i->outstanding = app(FinanceService::class)->outstanding($i->id, $asOf);
         }

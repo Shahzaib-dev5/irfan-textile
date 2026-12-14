@@ -14,7 +14,7 @@ class DirectSupplierBillController extends Controller
 {
     public function index(TransactionListSummary $summary)
     {
-        $bills = DirectSupplierBill::with('document.type')->latest('document_id')->paginate(25);
+        $bills = DirectSupplierBill::with('document.type')->latest('document_id')->paginate(10);
         $summaries = $summary->forDocuments($bills->pluck('document'));
 
         return view('module.accounting::direct-supplier-bills.index', compact('bills', 'summaries'));

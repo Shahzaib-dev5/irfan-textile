@@ -9,13 +9,16 @@ use App\Models\CompanySetting;
 use App\Models\Permission;
 use App\Models\User;
 use App\Modules\Accounting\Services\FinancialCalendarService;
+use App\Modules\Core\Services\TransactionDocument;
 use App\Modules\Identity\Services\UserManagementService;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\IdentityAuthorizationSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -73,6 +76,58 @@ class PhaseThreeIdentityAndSetupTest extends TestCase
         $this->assertSame([['name' => 'Hasan', 'number' => '0300-1111111'], ['name' => 'Accounts', 'number' => '0300-2222222']], CompanySetting::where('setting_key', 'company.invoice_contacts')->firstOrFail()->value_json['contacts']);
         $event = $this->assertDatabaseHas('audit_events', ['entity_table' => 'companies', 'entity_key' => '1', 'action' => 'create']);
         $this->assertSame(1, Company::query()->count());
+    }
+
+    public function test_logo_upload_updates_dashboard_guest_favicon_and_document_branding(): void
+    {
+        Storage::fake('local');
+        $admin = $this->admin();
+        $this->get('/login')->assertOk()
+            ->assertSee('href="'.asset('branding/ib-fashion-icon.png').'"', false);
+
+        $company = ['legal_name' => 'Irfan Textile Works', 'timezone' => 'Asia/Karachi', 'fiscal_year_start_month' => 7];
+        $previousUrl = null;
+        foreach (['png' => 'image/png', 'jpg' => 'image/jpeg', 'webp' => 'image/webp'] as $extension => $mime) {
+            $logo = UploadedFile::fake()->image('logo.'.$extension, 100, 60);
+            $bytes = file_get_contents($logo->getPathname());
+            $this->actingAs($admin)->put(route('core.company.update'), $company + ['logo' => $logo])
+                ->assertRedirect()->assertSessionHasNoErrors();
+            $path = CompanySetting::where('setting_key', 'company.logo')->firstOrFail()->value_json['path'];
+            $url = route('core.branding.logo', ['v' => hash('sha256', $path)]);
+            $this->assertNotSame($previousUrl, $url);
+            $this->get('/dashboard')->assertOk()
+                ->assertSee('<link rel="icon" href="'.$url.'">', false)
+                ->assertSee('<img src="'.$url.'"', false);
+            $this->get(route('core.company.edit'))->assertOk()
+                ->assertSee('src="'.$url.'" alt="Current company logo"', false);
+            $documentLogo = app(TransactionDocument::class)->logo();
+            if ($extension === 'webp') {
+                $this->assertStringStartsWith('data:image/png;base64,', $documentLogo);
+                $image = getimagesizefromstring(base64_decode(substr($documentLogo, strlen('data:image/png;base64,'))));
+                $this->assertSame([100, 60, IMAGETYPE_PNG], array_slice($image, 0, 3));
+            } else {
+                $this->assertSame('data:'.$mime.';base64,'.base64_encode($bytes), $documentLogo);
+            }
+
+            auth()->logout();
+            $this->get('/login')->assertOk()
+                ->assertSee('<link rel="icon" href="'.$url.'">', false)
+                ->assertSee('<img src="'.$url.'"', false);
+            $response = $this->get($url)->assertOk()->assertHeader('Content-Type', $mime)
+                ->assertHeader('X-Content-Type-Options', 'nosniff');
+            $this->assertSame($bytes, $response->getContent());
+            $this->get($url, ['If-None-Match' => $response->headers->get('ETag')])->assertNotModified();
+            $this->assertSame($bytes, $this->get('/favicon.ico')->assertOk()->getContent());
+            $previousUrl = $url;
+        }
+
+        Storage::disk('local')->put('private.png', $bytes);
+        CompanySetting::where('setting_key', 'company.logo')->firstOrFail()
+            ->update(['value_json' => ['path' => 'private.png']]);
+        $this->assertSame(
+            file_get_contents(public_path('branding/ib-fashion-icon.png')),
+            $this->get('/favicon.ico')->assertOk()->getContent(),
+        );
     }
 
     public function test_financial_year_and_period_ranges_are_serialized_and_non_overlapping(): void

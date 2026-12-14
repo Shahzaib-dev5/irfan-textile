@@ -71,10 +71,11 @@ class PurchasingWorkspaceTest extends TestCase
         $receipt = $this->goods($order, '60');
         $bill = $this->supplierBill($receipt, '20');
         $return = $this->supplierReturn($receipt, '10');
-        foreach (['/purchasing', '/purchasing/orders', '/purchasing/receipts', '/purchasing/returns', '/purchasing/bills', '/purchasing/history', '/purchasing/payable-sources', '/purchasing/documents'] as $path) {
+        $this->get('/purchasing')->assertRedirect(route('purchasing.orders.index'));
+        foreach (['/purchasing/orders', '/purchasing/receipts', '/purchasing/returns', '/purchasing/bills', '/purchasing/history', '/purchasing/payable-sources', '/purchasing/documents'] as $path) {
             $this->get($path)->assertOk();
         }
-        $this->get('/purchasing/orders?kind=bill')->assertViewHas('documents', fn ($rows) => $rows->count() === 1 && $rows->first()->id === $order->id);
+        $this->get('/purchasing/orders?kind=bill')->assertViewHas('documents', fn ($rows) => $rows->perPage() === 10 && $rows->count() === 1 && $rows->first()->id === $order->id);
         $this->get(route('purchasing.orders.show', $bill))->assertNotFound();
         foreach ([$order, $receipt, $bill, $return] as $doc) {
             $this->get(route('purchasing.print', $doc))->assertOk();

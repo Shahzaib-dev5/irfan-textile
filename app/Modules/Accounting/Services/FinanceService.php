@@ -336,7 +336,7 @@ class FinanceService
         $allowed = $directSale
             ? ($original->type->code === 'finance_receipt' || ($original->type->module_code === 'sales'
                 && \App\Models\SalesInvoice::whereKey($original->id)->where('is_direct_sale', true)->exists()))
-            : ($original->type->module_code === 'accounting' && in_array($original->type->code, ['finance_journal', 'finance_cash_journal', 'finance_opening', 'finance_payment', 'finance_receipt', 'finance_settlement', 'finance_supplier_credit', 'finance_direct_vendor_bill', 'finance_direct_supplier_bill']));
+            : ($original->type->module_code === 'accounting' && in_array($original->type->code, ['finance_journal', 'finance_cash_journal', 'finance_opening', 'finance_payment', 'finance_receipt', 'finance_settlement', 'finance_supplier_credit', 'finance_direct_vendor_bill', 'finance_direct_supplier_bill', MoneyTransfer::DOCUMENT_CODE]));
         if ($original->status !== 'posted' || $original->reversal_of_document_id || ! $allowed) {
             G::fail('Reverse a posted finance voucher once. Operational stock/sales corrections use their source workflows.');
         }

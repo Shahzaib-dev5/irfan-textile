@@ -41,7 +41,7 @@ class ProductionController extends Controller
         $this->authorize('production.viewAny');
         $kind = $r->route('workspace_kind');
         $f = $r->validate(['q' => 'nullable|string|max:100', 'status' => 'nullable|in:draft,posted,cancelled']);
-        $documents = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'production')->where('code', 'production_'.$kind))->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))->when($f['q'] ?? null, fn ($q, $term) => $q->where('number', 'like', '%'.$term.'%'))->latest('id')->paginate(20)->withQueryString();
+        $documents = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'production')->where('code', 'production_'.$kind))->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))->when($f['q'] ?? null, fn ($q, $term) => $q->where('number', 'like', '%'.$term.'%'))->latest('id')->paginate(10)->withQueryString();
 
         $summaries = app(TransactionListSummary::class)->forDocuments($documents);
 

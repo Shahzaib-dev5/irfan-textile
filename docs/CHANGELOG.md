@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-14 - Money Transfer
+
+- Added an internal cashbox and bank transfer screen with posted balances,
+  transfer vouchers and history in Finance.
+
+## 2026-12-14 - Company branding
+
+- Company Settings logo uploads now also update the dashboard, module headers,
+  sign-in page and browser favicon. Printed documents use the same upload.
+
 ## 2026-12-10 - Search party selectors
 
 - Added search fields for supplier, vendor, customer and existing-party

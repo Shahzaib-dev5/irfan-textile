@@ -3,7 +3,6 @@
 namespace App\Modules\Core\Services;
 
 use App\Models\Company;
-use App\Models\CompanySetting;
 use App\Models\Document;
 use App\Models\ProcessingFabricFlow;
 use App\Models\PurchaseInvoiceProcessingMatch;
@@ -16,7 +15,6 @@ use App\Modules\Processing\Services\ProcessingService;
 use App\Modules\Production\Services\ProductionService;
 use App\Modules\Purchasing\Services\PurchasingService;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 
 /** Read-only document projection shared by printable HTML and actual PDF output. */
 class TransactionDocument
@@ -257,39 +255,6 @@ class TransactionDocument
 
     public function logo(): ?string
     {
-        $path = CompanySetting::where('setting_key', 'company.logo')->first()?->value_json['path'] ?? null;
-        // Never load arbitrary local paths or external SVG/URLs from settings.
-        if (! is_string($path) || ! preg_match('#^company/branding/[A-Za-z0-9._-]+$#D', $path) || ! Storage::disk('local')->exists($path)) {
-            $brandLogo = public_path('branding/ib-fashion-logo.png');
-
-            return is_file($brandLogo) ? 'data:image/png;base64,'.base64_encode(file_get_contents($brandLogo)) : null;
-        }
-        $bytes = Storage::disk('local')->get($path);
-        if (strlen($bytes) > 2097152) {
-            return null;
-        }
-        $info = @getimagesizefromstring($bytes);
-        if (! $info || $info[0] > 4096 || $info[1] > 4096 || ! in_array($info['mime'], ['image/png', 'image/jpeg', 'image/webp'], true)) {
-            return null;
-        }
-        if ($info['mime'] !== 'image/jpeg' && ! function_exists('imagecreatefromstring')) {
-            return null;
-        }
-        if ($info['mime'] === 'image/webp') {
-            if (! function_exists('imagecreatefromstring')) {
-                return null;
-            }
-            $image = @imagecreatefromstring($bytes);
-            if (! $image) {
-                return null;
-            }
-            ob_start();
-            imagepng($image);
-            $bytes = ob_get_clean();
-            imagedestroy($image);
-            $info['mime'] = 'image/png';
-        }
-
-        return 'data:'.$info['mime'].';base64,'.base64_encode($bytes);
+        return app(CompanyBranding::class)->documentLogo();
     }
 }

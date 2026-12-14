@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
+Route::get('/branding/company-logo', [CompanyController::class, 'logo'])->name('core.branding.logo');
+Route::get('/favicon.ico', [CompanyController::class, 'logo']);
 
 Route::get('/health', function () {
     DB::select('SELECT 1');

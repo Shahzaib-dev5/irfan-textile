@@ -36,7 +36,7 @@ class SalesWorkspace
 
     public function documents(array $f): mixed
     {
-        return WarehouseAccess::documents(Document::query())->with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'sales')->when($f['kind'] ?? null, fn ($q, $k) => $q->where('code', SalesService::TYPES[$k] ?? '')))->when($f['q'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$v.'%')->orWhere('id', $v)))->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v), fn ($q) => $q->where('status', '!=', 'reversed'))->latest('id')->paginate(20)->withQueryString();
+        return WarehouseAccess::documents(Document::query())->with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'sales')->when($f['kind'] ?? null, fn ($q, $k) => $q->where('code', SalesService::TYPES[$k] ?? '')))->when($f['q'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$v.'%')->orWhere('id', $v)))->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v), fn ($q) => $q->where('status', '!=', 'reversed'))->latest('id')->paginate(10)->withQueryString();
     }
 
     public function form(string $kind, ?int $customer, ?int $invoice, bool $directDispatch = false): array
@@ -110,12 +110,12 @@ class SalesWorkspace
             ->select('reversal_of_document_id')->whereNotNull('reversal_of_document_id')
             ->where('reason', 'like', 'Direct sale correction #%'))->where(fn ($q) =>
                 $q->whereNull('reversal_of_document_id')->orWhereNull('reason')->orWhere('reason', 'not like', 'Direct sale correction #%')))
-            ->orderBy('journal_entry_id')->orderBy('line_no')->paginate(50, ['*'], 'ledger_page')->withQueryString();
+            ->orderBy('journal_entry_id')->orderBy('line_no')->paginate(20, ['*'], 'ledger_page')->withQueryString();
         $deliveries = WarehouseAccess::atLocation(SalesDispatchLine::query(), 'position.location')->with('document', 'position.lot.item.baseUnit', 'position.location.warehouse')
             ->whereHas('dispatch', fn ($q) => $q->where('customer_party_role_id', $customer->id))
-            ->whereHas('document', fn ($q) => $q->where('status', 'posted'))->latest('id')->paginate(25, ['*'], 'deliveries_page')->withQueryString();
+            ->whereHas('document', fn ($q) => $q->where('status', 'posted'))->latest('id')->paginate(10, ['*'], 'deliveries_page')->withQueryString();
 
-        return ['customer' => $customer->load('party', 'customerProfile.paymentTerm'), 'records' => WarehouseAccess::documents(Document::query())->with('type')->whereIn('id', $ids)->latest('id')->paginate(20)->withQueryString(), 'exposure' => $this->sales->exposure($customer->id), 'customerLedger' => $ledger, 'customerBalance' => $balance, 'deliveries' => $deliveries];
+        return ['customer' => $customer->load('party', 'customerProfile.paymentTerm'), 'records' => WarehouseAccess::documents(Document::query())->with('type')->whereIn('id', $ids)->latest('id')->paginate(10)->withQueryString(), 'exposure' => $this->sales->exposure($customer->id), 'customerLedger' => $ledger, 'customerBalance' => $balance, 'deliveries' => $deliveries];
     }
 
     public function detail(Document $doc): array

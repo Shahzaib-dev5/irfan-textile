@@ -48,7 +48,7 @@ class PurchasingController extends Controller
         $documents = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'purchasing')->when($filters['kind'] ?? null, fn ($q, $kind) => $q->where('code', PurchasingService::TYPES[$kind])))->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))->when($filters['q'] ?? null, fn ($q, $term) => $q->where('number', 'like', '%'.$term.'%'))->when($filters['supplier_party_role_id'] ?? null, function ($q, $role) {
             $ids = PurchaseOrder::where('supplier_party_role_id', $role)->pluck('document_id')->merge(GoodsReceipt::where('supplier_party_role_id', $role)->pluck('document_id'))->merge(PurchaseReturn::where('supplier_party_role_id', $role)->pluck('document_id'))->merge(PurchaseInvoice::where('payee_party_role_id', $role)->pluck('document_id'));
             $q->whereIn('id', $ids);
-        })->latest('id')->paginate(25)->withQueryString();
+        })->latest('id')->paginate(10)->withQueryString();
         $suppliers = $this->suppliers();
 
         $summaries = app(TransactionListSummary::class)->forDocuments($documents);
@@ -174,8 +174,8 @@ class PurchasingController extends Controller
     {
         $this->allowed('viewAny');
         $data = $request->validate(['item_id' => 'nullable|integer', 'supplier_party_role_id' => 'nullable|integer']);
-        $prices = PurchaseOrderLine::with(['item', 'order.supplier.party', 'order.document'])->whereHas('order.document', fn ($q) => $q->where('status', 'posted'))->when($data['item_id'] ?? null, fn ($q, $id) => $q->where('item_id', $id))->when($data['supplier_party_role_id'] ?? null, fn ($q, $id) => $q->whereHas('order', fn ($o) => $o->where('supplier_party_role_id', $id)))->latest('id')->paginate(25)->withQueryString();
-        $billPrices = PurchaseInvoiceLine::where('line_kind', 'stock')->with(['item', 'invoice.document', 'invoice.supplier.party'])->whereHas('invoice.document', fn ($q) => $q->where('status', 'posted'))->when($data['item_id'] ?? null, fn ($q, $id) => $q->where('item_id', $id))->when($data['supplier_party_role_id'] ?? null, fn ($q, $id) => $q->whereHas('invoice', fn ($i) => $i->where('payee_party_role_id', $id)))->latest('id')->paginate(25, ['*'], 'bills_page')->withQueryString();
+        $prices = PurchaseOrderLine::with(['item', 'order.supplier.party', 'order.document'])->whereHas('order.document', fn ($q) => $q->where('status', 'posted'))->when($data['item_id'] ?? null, fn ($q, $id) => $q->where('item_id', $id))->when($data['supplier_party_role_id'] ?? null, fn ($q, $id) => $q->whereHas('order', fn ($o) => $o->where('supplier_party_role_id', $id)))->latest('id')->paginate(10)->withQueryString();
+        $billPrices = PurchaseInvoiceLine::where('line_kind', 'stock')->with(['item', 'invoice.document', 'invoice.supplier.party'])->whereHas('invoice.document', fn ($q) => $q->where('status', 'posted'))->when($data['item_id'] ?? null, fn ($q, $id) => $q->where('item_id', $id))->when($data['supplier_party_role_id'] ?? null, fn ($q, $id) => $q->whereHas('invoice', fn ($i) => $i->where('payee_party_role_id', $id)))->latest('id')->paginate(10, ['*'], 'bills_page')->withQueryString();
 
         $items = Item::orderBy('sku')->get();
         $suppliers = PartyRole::with('party')->whereHas('supplierProfile')->get();
@@ -186,7 +186,7 @@ class PurchasingController extends Controller
     public function payables()
     {
         $this->allowed('viewAny');
-        $sources = PartyOpenItem::with(['journalLine.account', 'journalLine.party', 'journalLine.document'])->whereHas('journalLine.document.type', fn ($q) => $q->where('code', 'purchase_invoice')->where('module_code', 'purchasing'))->whereHas('journalLine.account', fn ($q) => $q->where('control_type', 'party_payable'))->latest('id')->paginate(25);
+        $sources = PartyOpenItem::with(['journalLine.account', 'journalLine.party', 'journalLine.document'])->whereHas('journalLine.document.type', fn ($q) => $q->where('code', 'purchase_invoice')->where('module_code', 'purchasing'))->whereHas('journalLine.account', fn ($q) => $q->where('control_type', 'party_payable'))->latest('id')->paginate(10);
 
         $summaries = app(TransactionListSummary::class)->forDocuments($sources->getCollection()->pluck('journalLine.document'));
 

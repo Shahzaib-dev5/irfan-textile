@@ -6,6 +6,7 @@ use App\Models\BankAccount;
 use App\Models\Company;
 use App\Models\CompanySetting;
 use App\Models\Document;
+use App\Models\JournalLine;
 use App\Models\LedgerAccount;
 use App\Models\PartyOpenItem;
 use App\Models\Receipt;
@@ -15,6 +16,8 @@ use App\Models\StockMovement;
 use App\Modules\Accounting\Services\FinanceAccounts;
 use App\Modules\Accounting\Services\FinanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Tests\Support\SalesFixtures;
 use Tests\TestCase;
@@ -48,7 +51,7 @@ class DirectSaleTest extends TestCase
 
     public function test_edit_and_delete_correct_the_linked_cash_and_receivable(): void
     {
-        $this->travelTo(\Illuminate\Support\Carbon::parse($this->date.' 12:00:00', 'Asia/Karachi'));
+        $this->travelTo(Carbon::parse($this->date.' 12:00:00', 'Asia/Karachi'));
         $this->actingAs($this->admin)->post(route('sales.direct-sale.store'), $this->data('partial'))->assertRedirect();
         $old = SalesInvoice::firstOrFail();
         $this->get(route('sales.show', $old->document_id))->assertOk()->assertSee('Edit invoice')->assertSee('Delete invoice');
@@ -60,7 +63,7 @@ class DirectSaleTest extends TestCase
         $new = SalesInvoice::latest('document_id')->firstOrFail();
         $open = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $new->document_id))->sole();
         $this->assertSame('1200.0000', app(FinanceService::class)->outstanding($open->id));
-        $cash = \App\Models\JournalLine::where('ledger_account_id', $this->cash->ledger_account_id);
+        $cash = JournalLine::where('ledger_account_id', $this->cash->ledger_account_id);
         $this->assertEquals(300, (clone $cash)->selectRaw('SUM(debit-credit) AS net')->value('net'));
 
         $this->delete(route('sales.direct-sale.destroy', $new->document_id), [
@@ -84,6 +87,8 @@ class DirectSaleTest extends TestCase
         $this->assertSame('credit', $invoice->direct_payment_mode);
         $this->assertSame('1500.0000', app(FinanceService::class)->outstanding($open->id));
         $this->assertSame($before, StockMovement::count());
+        $this->get(route('sales.show', $doc))->assertOk()
+            ->assertSee('href="'.route('sales.direct-sale.create').'">New Direct Sale Invoice</a>', false);
         $this->get(route('sales.document', [$doc, 'print']))->assertOk()
             ->assertSee('CREDIT / OUTSTANDING')->assertSee('Sale Invoice')
             ->assertSee('Invoice number')->assertSee('Invoice details')
@@ -167,6 +172,30 @@ class DirectSaleTest extends TestCase
             ->assertSee('class="fixed z-50 flex w-max', false)
             ->assertSee('if(open){open=false}else{positionMenu();open=true}', false)
             ->assertSee('href="'.route('sales.direct-sale.create').'"', false);
+    }
+
+    public function test_invoice_print_and_pdf_use_customer_balance_before_the_sale(): void
+    {
+        $sales = [];
+        foreach (['partial', 'cash', 'credit'] as $mode) {
+            $data = $this->data($mode);
+            $this->post(route('sales.direct-sale.store'), $data)->assertRedirect()->assertSessionHasNoErrors();
+            $sales[] = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
+        }
+
+        foreach (['0.0000', '1000.0000', '1000.0000'] as $index => $previousOutstanding) {
+            $this->get(route('sales.document', [$sales[$index], 'print']))->assertOk()
+                ->assertSee('Previous outstanding</span><span class="meta-value">PKR '.$previousOutstanding.'</span>', false);
+        }
+
+        $pdf = $this->get(route('sales.document', [$sales[1], 'pdf']))->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        if (getenv('TRANSACTION_PDF_FIXTURES')) {
+            $directory = storage_path('framework/testing/transaction-pdf');
+            File::ensureDirectoryExists($directory);
+            File::put($directory.'/direct-sale-outstanding.pdf', $pdf->getContent());
+        }
     }
 
     public function test_item_and_overall_discounts_drive_invoice_receivable_and_pdf_net_amount(): void

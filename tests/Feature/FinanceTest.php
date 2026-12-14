@@ -38,6 +38,34 @@ use Tests\TestCase;
 
 class FinanceTest extends TestCase
 {
+    public function test_vouchers_show_ten_rows_and_ledger_shows_twenty_with_running_balance(): void
+    {
+        $this->cashOpening('100');
+        for ($i = 0; $i < 21; $i++) {
+            $this->finance->confirm($this->admin->id, $this->paymentData('1'));
+        }
+
+        $voucherFilters = ['kind' => 'payment', 'search' => 'PV-'];
+        $this->get(route('finance.vouchers.index', $voucherFilters))->assertOk()
+            ->assertViewHas('documents', fn ($rows) => $rows->count() === 10 && $rows->total() === 21
+                && str_contains($rows->nextPageUrl(), 'search=PV-'));
+        $this->get(route('finance.vouchers.index', $voucherFilters + ['page' => 3]))->assertOk()
+            ->assertViewHas('documents', fn ($rows) => $rows->count() === 1);
+
+        $ledgerFilters = ['report' => 'ledger', 'account' => $this->bank->ledger_account_id, 'from' => $this->date, 'to' => $this->date];
+        $this->get(route('finance.report', $ledgerFilters))->assertOk()
+            ->assertViewHas('result', fn ($result) => $result['rows']->count() === 20
+                && str_contains($result['rows']->nextPageUrl(), 'account='.$this->bank->ledger_account_id));
+        $this->get(route('finance.report', $ledgerFilters + ['page' => 2]))->assertOk()
+            ->assertViewHas('result', fn ($result) => $result['rows']->count() === 2
+                && $result['rows']->first()->running === '80.0000' && $result['rows']->last()->running === '79.0000');
+        $this->get(route('finance.report', $ledgerFilters + ['format' => 'print', 'page' => 2]))->assertOk()
+            ->assertViewHas('result', fn ($result) => $result['rows']->count() === 22);
+
+        $this->get(route('parties.ledger', ['party' => $this->supplier->party_id, 'from' => $this->date, 'to' => $this->date]))->assertOk()
+            ->assertViewHas('result', fn ($result) => $result['rows']->count() === 20 && $result['rows']->total() === 21);
+    }
+
     public function test_company_expense_creates_gl_and_posts_balanced_cash_journal_once(): void
     {
         $this->get(route('finance.expenses.create'))->assertOk()->assertSee('Company expense voucher');

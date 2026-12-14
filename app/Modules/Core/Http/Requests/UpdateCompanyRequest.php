@@ -29,7 +29,7 @@ class UpdateCompanyRequest extends FormRequest
             'invoice_contacts.*.number' => ['nullable', 'required_with:invoice_contacts.*.name', 'string', 'max:40'],
             'timezone' => ['required', Rule::in(timezone_identifiers_list())],
             'fiscal_year_start_month' => ['required', 'integer', 'between:1,12'],
-            'logo' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            'logo' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048', 'dimensions:max_width=4096,max_height=4096'],
         ];
     }
 }

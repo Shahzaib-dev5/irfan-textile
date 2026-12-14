@@ -1,6 +1,9 @@
 @extends('module.core::layouts.app')
 @section('title',$document->number)
 @section('content')
+@if($document->type->code === \App\Modules\Accounting\Services\MoneyTransfer::DOCUMENT_CODE)
+    <a class="mb-4 inline-block text-sm text-brand no-print" href="{{ route('finance.money-transfers.index') }}">Back to Money Transfer</a>
+@endif
 @if($document->type->code === 'finance_cash_journal' && auth()->user()->hasPermissionTo('accounting.finance.post'))
 <div class="mb-4 no-print"><a class="inline-block rounded-lg bg-brand px-4 py-2 text-sm text-white" href="{{ route('finance.expenses.create') }}">New company expense</a></div>
 @endif

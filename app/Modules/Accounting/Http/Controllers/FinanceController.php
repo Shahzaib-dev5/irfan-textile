@@ -77,7 +77,7 @@ class FinanceController extends Controller
             ]);
         }
         $documents = $query->when($filters['search'] ?? null, fn ($q, $search) => $q->where('number', 'like', '%'.$search.'%'))
-            ->orderByDesc('id')->paginate(30)->withQueryString();
+            ->orderByDesc('id')->paginate(10)->withQueryString();
 
         return view('module.accounting::finance.vouchers', [
             'kind' => $kind, 'title' => VoucherWorkspace::TITLES[$kind], 'documents' => $documents,
@@ -145,7 +145,7 @@ class FinanceController extends Controller
     public function index(Request $request)
     {
         $filters = $request->validate(['search' => 'nullable|string|max:100']);
-        $documents = Document::with('type', 'journal')->where(fn ($q) => $q->whereHas('journal')->orWhereHas('type', fn ($q) => $q->where('module_code', 'accounting')))->when($filters['search'] ?? null, fn ($q, $s) => $q->where('number', 'like', '%'.$s.'%'))->orderByDesc('id')->paginate(30)->withQueryString();
+        $documents = Document::with('type', 'journal')->where(fn ($q) => $q->whereHas('journal')->orWhereHas('type', fn ($q) => $q->where('module_code', 'accounting')))->when($filters['search'] ?? null, fn ($q, $s) => $q->where('number', 'like', '%'.$s.'%'))->orderByDesc('id')->paginate(20)->withQueryString();
 
         $summaries = app(TransactionListSummary::class)->forDocuments($documents, $request->user());
 
@@ -316,7 +316,7 @@ class FinanceController extends Controller
     {
         $request->validate(['statement' => 'nullable|integer|exists:bank_statements,id']);
         $banks = BankAccount::orderBy('name')->get();
-        $statements = BankStatement::orderByDesc('id')->paginate(30);
+        $statements = BankStatement::orderByDesc('id')->paginate(10)->withQueryString();
         $statement = $request->filled('statement') ? BankStatement::findOrFail($request->integer('statement')) : null;
         $statementLines = $statement ? BankStatementLine::where('bank_statement_id', $statement->id)->get() : collect();
         $bank = $statement ? BankAccount::findOrFail($statement->bank_account_id) : null;

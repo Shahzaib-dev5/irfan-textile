@@ -4,8 +4,11 @@ namespace App\Modules\Sales\Services;
 
 use App\Models\Company;
 use App\Models\Document;
+use App\Models\PartyOpenItem;
 use App\Models\PaymentTerm;
 use App\Models\Warehouse;
+use App\Modules\Accounting\Services\FinanceReports;
+use App\Modules\Accounting\Services\FinanceService;
 use App\Modules\Core\Services\TransactionDocument;
 use Illuminate\Support\Facades\Gate;
 
@@ -75,9 +78,10 @@ class SalesDocument
         $meta = ['Document date' => $document->document_date->format('d M Y'), 'Customer' => $customer->party->legal_name.' / '.$customer->party->code, 'Contact' => $customer->party->phone, 'Address' => $h->ship_to_snapshot ?? $h->billing_address_snapshot ?? $h->invoice?->billing_address_snapshot];
         if ($kind === 'invoice') {
             $meta['Due date'] = $h->due_on->format('d M Y');
+            $meta['Previous outstanding'] = 'PKR '.app(FinanceReports::class)->customerReceivableBeforeInvoice($customer, $document);
             if ($h->is_direct_sale) {
-                $open = \App\Models\PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $document->id))->first();
-                $outstanding = $open ? app(\App\Modules\Accounting\Services\FinanceService::class)->outstanding($open->id) : $total;
+                $open = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $document->id))->first();
+                $outstanding = $open ? app(FinanceService::class)->outstanding($open->id) : $total;
                 $paidAmount = bcsub($total, $outstanding, 4);
                 $meta['Payment status'] = bccomp($outstanding, '0', 4) === 0 ? 'PAID' : (bccomp($paidAmount, '0', 4) > 0 ? 'PARTIALLY PAID' : 'CREDIT / OUTSTANDING');
             }
@@ -98,8 +102,8 @@ class SalesDocument
         $paymentNote = 'Payments are recorded in Accounting & finance.';
         $summaryTotals = null;
         if ($kind === 'invoice' && $h->is_direct_sale) {
-            $open ??= \App\Models\PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $document->id))->first();
-            $outstanding ??= $open ? app(\App\Modules\Accounting\Services\FinanceService::class)->outstanding($open->id) : $total;
+            $open ??= PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $document->id))->first();
+            $outstanding ??= $open ? app(FinanceService::class)->outstanding($open->id) : $total;
             $paidAmount ??= bcsub($total, $outstanding, 4);
             $paymentNote = bccomp($paidAmount, '0', 4) > 0
                 ? 'Cash receipt of PKR '.$paidAmount.' was recorded and applied; PKR '.$outstanding.' remains due.'

@@ -1,5 +1,16 @@
 # Phase 11 - Wholesale Sales and Customers
 
+## Previous outstanding on sale invoices
+
+Direct Sale and dispatch-matched invoice PDFs and A4 previews show the
+customer's **Previous outstanding** in PKR. It is the net posted customer
+receivable through the invoice date, before the invoice was posted. This
+includes earlier receipts and credits, with a negative amount indicating
+credit on account. The current invoice, its linked receipt, and later postings
+are excluded. Draft previews use the posted ledger through the draft date.
+Existing invoices use the same calculation when reprinted. No migration
+is required.
+
 ## Direct Sale invoice contact/address follow-up (2026-12-03)
 
 Shared transaction PDFs use the two optional labelled contacts maintained in

@@ -62,6 +62,8 @@ class FinanceSalesIntegrationTest extends TestCase
         $this->assertSame('500.0000', $service->outstanding($service->voucherItems($receipt)->sole()->id));
         $this->assertSame('0.0000', $service->outstanding($items[$first->id]->id));
         $this->assertSame('2499.9999', $service->outstanding($items[$second->id]->id));
+        $this->get(route('sales.document', [$second, 'print']))->assertOk()
+            ->assertSee('Previous outstanding</span><span class="meta-value">PKR 4000.0000</span>', false);
         $this->assertDatabaseHas('journal_lines', ['journal_entry_id' => $receipt->id, 'ledger_account_id' => $account->id, 'debit' => '6000.0001']);
         $this->get(route('finance.show', $receipt))->assertOk()->assertSee('Receipt allocations')
             ->assertSee($first->number)->assertSee($second->number);

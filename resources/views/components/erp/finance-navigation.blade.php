@@ -5,6 +5,7 @@
     </button>
     <div id="finance-sidebar-links" x-show="open" class="space-y-1 px-2 pb-3">
         <a class="block px-3 py-2 text-sm text-brand" href="{{ route('finance.index') }}">Journals</a>
+        <a class="block px-3 py-2 text-sm {{ request()->routeIs('finance.money-transfers.*') ? 'font-semibold text-brand' : '' }}" href="{{ route('finance.money-transfers.index') }}">Money Transfer</a>
         @php($voucherActive = request()->routeIs('finance.vouchers.*', 'finance.expenses.create') || (request()->routeIs('finance.create') && in_array(request()->query('kind'), ['payment', 'receipt'], true)))
         <details @if($voucherActive) open @endif class="rounded-lg">
             <summary class="cursor-pointer px-3 py-2 text-sm">Voucher</summary>

@@ -1,5 +1,8 @@
 # Textile Manufacturing ERP
 
+Upload the company logo in **Company settings**. The dashboard, sign-in page,
+browser tab and PDFs use that upload. [Company logo deployment](docs/DEPLOYMENT.md#company-logo-and-favicon)
+
 ## Fabric conversion and actual receipt rates (2026-11-18)
 
 Fabric Out supports atomic warehouse M-to-PCS cutting and optional pending rates.
@@ -84,6 +87,9 @@ requirements below are historical where superseded by that guide.
 
 
 ## Phase 12 — Accounting and finance
+
+**Finance → Money Transfer** records internal cashbox and bank movements and
+shows current posted balances. [Money Transfer guide and SQL](docs/ACCOUNTING_FINANCE.md#money-transfer)
 
 Finance > Textile bill > Direct Supplier Bill records previous textile purchases
 with free-text products and a supplier payable. The bill has a downloadable PDF

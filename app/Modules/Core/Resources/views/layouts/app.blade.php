@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <link rel="icon" type="image/png" href="{{ asset('branding/ib-fashion-icon.png') }}">
+    <link rel="icon" href="{{ app(\App\Modules\Core\Services\CompanyBranding::class)->webUrl() }}">
     <script>try { if (localStorage.getItem('erpTheme') === 'dark') document.documentElement.classList.add('dark-mode'); if (window.matchMedia('(min-width: 1024px)').matches && localStorage.getItem('erpSidebarCollapsed') === 'true') document.documentElement.classList.add('sidebar-collapsed'); } catch (_) {}</script>
     <title>@yield('title', 'Workspace') · IB FASHION</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])

@@ -36,7 +36,7 @@ class ProcessingController extends Controller
             $f['kind'] = $kind;
         }
         $page = $kind ? ProcessingWorkspace::PAGES[$kind] : null;
-        $documents = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'processing')->when($f['kind'] ?? null, fn ($q, $k) => $q->where('code', 'processing_'.$k)))->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))->when($f['q'] ?? null, fn ($q, $s) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$s.'%')->orWhere('external_reference', 'like', '%'.$s.'%')))->latest('id')->paginate(25)->withQueryString();
+        $documents = Document::with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'processing')->when($f['kind'] ?? null, fn ($q, $k) => $q->where('code', 'processing_'.$k)))->when($f['status'] ?? null, fn ($q, $s) => $q->where('status', $s))->when($f['q'] ?? null, fn ($q, $s) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$s.'%')->orWhere('external_reference', 'like', '%'.$s.'%')))->latest('id')->paginate(10)->withQueryString();
 
         $summary = app(TransactionListSummary::class);
         $summaries = $summary->forDocuments($documents);
@@ -195,7 +195,7 @@ class ProcessingController extends Controller
     {
         $this->authorize('processing.viewAny');
         $f = $r->validate(['vendor' => 'nullable|integer', 'job' => 'nullable|integer']);
-        $lines = ProcessingDispatchLine::with('dispatch.document', 'dispatch.vendor.role.party', 'step.service', 'contractor.location.warehouse', 'contractor.lot.item', 'contractor.roll')->whereHas('dispatch.document', fn ($q) => $q->where('status', 'posted'))->when($f['vendor'] ?? null, fn ($q, $v) => $q->whereHas('dispatch', fn ($q) => $q->where('vendor_party_role_id', $v)))->when($f['job'] ?? null, fn ($q, $j) => $q->whereHas('dispatch', fn ($q) => $q->where('processing_job_document_id', $j)))->latest('id')->paginate(25)->withQueryString();
+        $lines = ProcessingDispatchLine::with('dispatch.document', 'dispatch.vendor.role.party', 'step.service', 'contractor.location.warehouse', 'contractor.lot.item', 'contractor.roll')->whereHas('dispatch.document', fn ($q) => $q->where('status', 'posted'))->when($f['vendor'] ?? null, fn ($q, $v) => $q->whereHas('dispatch', fn ($q) => $q->where('vendor_party_role_id', $v)))->when($f['job'] ?? null, fn ($q, $j) => $q->whereHas('dispatch', fn ($q) => $q->where('processing_job_document_id', $j)))->latest('id')->paginate(10)->withQueryString();
 
         $vendors = PartyRole::with('party')->whereHas('type', fn ($q) => $q->where('code', 'vendor'))->get();
         $jobs = ProcessingJob::with('document')->whereHas('document', fn ($q) => $q->where('status', 'posted'))->latest('document_id')->get();
@@ -207,7 +207,7 @@ class ProcessingController extends Controller
     {
         $this->authorize('processing.viewAny');
         $f = $r->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d|after_or_equal:from']);
-        $lines = ProcessingReceiptLine::with('receipt.document', 'receipt.vendor.role.party', 'step.service', 'step.inputItem.baseUnit', 'billingUnit', 'output.lot.item.baseUnit')->whereHas('receipt.document', fn ($q) => $q->where('status', 'posted')->when($f['from'] ?? null, fn ($q, $v) => $q->whereDate('document_date', '>=', $v))->when($f['to'] ?? null, fn ($q, $v) => $q->whereDate('document_date', '<=', $v)))->latest('id')->paginate(25)->withQueryString();
+        $lines = ProcessingReceiptLine::with('receipt.document', 'receipt.vendor.role.party', 'step.service', 'step.inputItem.baseUnit', 'billingUnit', 'output.lot.item.baseUnit')->whereHas('receipt.document', fn ($q) => $q->where('status', 'posted')->when($f['from'] ?? null, fn ($q, $v) => $q->whereDate('document_date', '>=', $v))->when($f['to'] ?? null, fn ($q, $v) => $q->whereDate('document_date', '<=', $v)))->latest('id')->paginate(10)->withQueryString();
 
         return view('module.processing::reports', compact('lines'));
     }
@@ -215,7 +215,7 @@ class ProcessingController extends Controller
     public function payables()
     {
         $this->authorize('processing.viewAny');
-        $sources = PartyOpenItem::with('journalLine.party', 'journalLine.document')->whereHas('journalLine.document.type', fn ($q) => $q->where('code', 'processing_bill'))->latest('id')->paginate(25);
+        $sources = PartyOpenItem::with('journalLine.party', 'journalLine.document')->whereHas('journalLine.document.type', fn ($q) => $q->where('code', 'processing_bill'))->latest('id')->paginate(10);
 
         $summaries = app(TransactionListSummary::class)->forDocuments($sources->getCollection()->pluck('journalLine.document'));
 
