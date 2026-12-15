@@ -54,6 +54,26 @@ class DirectSupplierBillTest extends TestCase
         $this->get(route('finance.show', $document))->assertOk()->assertSee('Cotton lawn')->assertSee('Delete bill')->assertSee($previewUrl);
         $this->get(route('finance.report', ['report' => 'party', 'party' => $this->supplier->party_id, 'from' => $data['document_date']]))
             ->assertOk()->assertSee($document->number)->assertSee('335.0000');
+        $ledgerFilters = [
+            'report' => 'ledger', 'party' => $this->supplier->party_id,
+            'from' => $data['document_date'], 'to' => $data['document_date'],
+        ];
+        $displayDate = $document->document_date->format('d/m/Y');
+        $this->get(route('finance.report', $ledgerFilters + ['format' => 'print']))->assertOk()
+            ->assertSee($displayDate.' to '.$displayDate)
+            ->assertSee('<td class="date">'.$displayDate.'</td>', false)
+            ->assertSee('HIST-0042')->assertSee('Cotton lawn  12.5 m')
+            ->assertDontSee('Direct textile purchase')->assertDontSee($document->type->name);
+        $ledgerPdf = $this->get(route('finance.report', $ledgerFilters + ['format' => 'pdf']))->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $ledgerPdf->getContent());
+        if (getenv('TRANSACTION_PDF_FIXTURES')) {
+            $directory = storage_path('framework/testing/transaction-pdf');
+            if (! is_dir($directory)) {
+                mkdir($directory, 0777, true);
+            }
+            file_put_contents($directory.'/general-ledger.pdf', $ledgerPdf->getContent());
+        }
         $this->get(route('finance.document', [$document, 'print']))->assertOk()->assertSee('Cotton lawn')->assertSee('2 pc')->assertSee('1 suit');
         $pdf = $this->get(route('finance.document', [$document, 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());

@@ -89,6 +89,12 @@ class DirectSaleTest extends TestCase
         $this->assertSame($before, StockMovement::count());
         $this->get(route('sales.show', $doc))->assertOk()
             ->assertSee('href="'.route('sales.direct-sale.create').'">New Direct Sale Invoice</a>', false);
+        $this->get(route('finance.report', [
+            'report' => 'ledger', 'format' => 'print', 'party' => $this->customer->party_id,
+            'from' => $this->date, 'to' => $this->date,
+        ]))->assertOk()
+            ->assertSee($this->variant->item->name)->assertSee('Invoiced 2 SUIT')
+            ->assertDontSee('Source document #')->assertDontSee($doc->type->name);
         $this->get(route('sales.document', [$doc, 'print']))->assertOk()
             ->assertSee('CREDIT / OUTSTANDING')->assertSee('Sale Invoice')
             ->assertSee('Invoice number')->assertSee('Invoice details')

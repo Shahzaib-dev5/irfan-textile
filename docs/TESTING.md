@@ -1,5 +1,12 @@
 # Testing and validation
 
+## Ledger export dates and descriptions (2026-12-15)
+
+Five focused Finance, Direct Supplier Bill and Direct Sale tests passed with
+131 assertions. Print checks cover document labels, product details, the
+supplier reference and DD/MM/YYYY dates. The downloaded General ledger PDF
+was rendered and visually checked.
+
 ## Direct bill confirmation (2026-12-14)
 
 The Direct Supplier Bill and Direct Vendor Bill feature tests assert that

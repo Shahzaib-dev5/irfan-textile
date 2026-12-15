@@ -33,8 +33,10 @@ Open **General ledger** or **Party statement**, set the filters, and select
 button. **Download PDF** saves the same layout. Both exports include the full
 filtered date range, regardless of the current screen page.
 
-The export shows Date, Description, Debit, Credit and Balance. The
-description includes available transaction details. The compact header shows
+The export shows Date, Description, Debit, Credit and Balance. Both the
+report period and transaction dates use DD/MM/YYYY. Descriptions show
+available transaction details and references, with module labels omitted.
+The compact header shows
 Company Settings contacts with their labels, plus the selected party or
 account. Debit, Credit and Balance display amounts without plus or minus
 signs. Zero amounts are blank. On a supplier payable export, credits

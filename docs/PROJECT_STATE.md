@@ -49,8 +49,9 @@ General ledger and Party statement use an A4 export template with
 Debit, Credit and Balance, blank zero amounts, and opening and
 closing balances. Supplier exports label the closing payable or debit
 balance and derive purchases, payments and adjustments from payable journals.
-The export uses all matching rows and existing Finance
-permissions. See [operator guide](ACCOUNTING_FINANCE.md#print-or-download-a-ledger).
+Export dates use DD/MM/YYYY. Descriptions show transaction details and
+references with module labels omitted. The export uses all matching rows and
+existing Finance permissions. See [operator guide](ACCOUNTING_FINANCE.md#print-or-download-a-ledger).
 
 ## Receive against multiple invoices (2026-12-10)
 

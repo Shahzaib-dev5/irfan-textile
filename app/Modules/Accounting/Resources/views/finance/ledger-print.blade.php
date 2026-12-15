@@ -44,6 +44,7 @@
 <body>
 @php
     $supplierSummary = $result['supplierSummary'];
+    $date = static fn (string $value): string => \Illuminate\Support\Carbon::parse($value)->format('d/m/Y');
     $amount = static function (string $value): string {
         if (bccomp($value, '0', 4) === 0) {
             return '';
@@ -76,7 +77,7 @@
         </td>
         <td class="report-heading">
             <h1>{{ $reportTitle }}</h1>
-            <p class="scope">{{ $from }} to {{ $to }} · PKR</p>
+            <p class="scope">{{ $date($from) }} to {{ $date($to) }} · PKR</p>
             @if($selectedParty || $selectedAccount)
                 <p class="scope">{{ implode(' · ', array_filter([$selectedParty, $selectedAccount])) }}</p>
             @endif
@@ -97,13 +98,23 @@
         <tr class="summary"><th colspan="4" scope="row">Opening balance</th><td class="amount">{{ $amount($result['opening']) }}</td></tr>
         @forelse($result['rows'] as $row)
             @php
-                $description = $row->description ?: '';
-                if ($description === '' || preg_match('/^Source document #\d+$/', $description)) {
-                    $description = $documentLabels[$row->journal_entry_id] ?? 'Journal entry';
+                $description = trim($row->description ?? '');
+                $documentType = $documentTypes->get($row->journal_entry_id);
+                $generatedLabel = match ($documentType?->code) {
+                    'finance_direct_supplier_bill' => 'Direct textile purchase',
+                    'finance_direct_vendor_bill' => 'Direct vendor services',
+                    default => null,
+                };
+                if (preg_match('/^Source document #\d+$/', $description)
+                    || strcasecmp($description, $documentType?->name ?? '') === 0
+                    || strcasecmp($description, $generatedLabel ?? '') === 0) {
+                    $description = '';
+                } elseif ($generatedLabel && str_starts_with($description, $generatedLabel.' / ')) {
+                    $description = substr($description, strlen($generatedLabel.' / '));
                 }
             @endphp
             <tr>
-                <td class="date">{{ $row->document_date }}</td>
+                <td class="date">{{ $date($row->document_date) }}</td>
                 <td>
                     {{ $description }}
                     @foreach(array_slice($summaries[$row->journal_entry_id]['lines'] ?? [], 0, 3) as $line)

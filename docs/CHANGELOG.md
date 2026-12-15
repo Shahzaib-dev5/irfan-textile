@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15 - Ledger export dates and descriptions
+
+- General ledger and Party statement print previews and PDFs show dates as
+  DD/MM/YYYY and omit module labels from transaction descriptions.
+
 ## 2026-12-14 - Ledger export amounts
 
 - Removed plus and minus signs from amounts in ledger print and PDF exports.

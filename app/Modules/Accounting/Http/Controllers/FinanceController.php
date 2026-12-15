@@ -289,7 +289,7 @@ class FinanceController extends Controller
             $company = Company::find(1);
             $companyContacts = $renderer->companyContacts();
             $logo = app(TransactionDocument::class)->logo();
-            $documentLabels = $sources->mapWithKeys(fn (Document $document) => [$document->id => $document->type->name]);
+            $documentTypes = $sources->pluck('type', 'id');
             $account = isset($filters['account']) ? LedgerAccount::find($filters['account']) : null;
             $selectedAccount = $account?->name;
             $selectedParty = isset($filters['party']) ? Party::find($filters['party'])?->legal_name : null;
@@ -297,7 +297,7 @@ class FinanceController extends Controller
                 || ($result['supplierSummary'] && ! $result['supplierSummary']['includesCustomerActivity']);
             $preview = $format === 'print';
             $view = 'module.accounting::finance.ledger-print';
-            $data = compact('reportTitle', 'company', 'companyContacts', 'logo', 'from', 'to', 'result', 'summaries', 'documentLabels', 'selectedAccount', 'selectedParty', 'payableView', 'preview');
+            $data = compact('reportTitle', 'company', 'companyContacts', 'logo', 'from', 'to', 'result', 'summaries', 'documentTypes', 'selectedAccount', 'selectedParty', 'payableView', 'preview');
             if ($preview) {
                 return response()->view($view, $data)->header('Cache-Control', 'private, no-store');
             }
