@@ -23,11 +23,16 @@ schema migration, data reset or backup restoration is part of this correction.
   step is required. Both inventory manage and post permissions are required. The
   existing stock/FIFO services remain authoritative, with the creation key reused
   for posting replay protection. Failed posting rolls back the draft and movements.
-  Opening/adjustment screens retain their existing draft workflow.
+  After a successful confirmation, Inventory Documents opens with a confirmation
+  message and the posted transfer in the list. Opening/adjustment screens retain
+  their existing draft workflow.
   Transfer details and printouts show the item, both warehouse names and
   quantity with its unit. Batch numbers and lot references are hidden.
   Print document and Download PDF use the company-branded transaction layout
-  with transfer remarks and separate quantity totals for each unit.
+  with transfer remarks and separate quantity totals for each unit. The compact
+  A4 layout keeps short transfers on one page. Longer transfers repeat the
+  configured company header and column headings on continuation pages, with
+  remarks and signatures following the last item.
 - Stock reports show actual warehouse names and allow filtering by warehouse.
 - Vendor custody is assigned automatically; it does not create another warehouse.
 - Damaged/unchecked returns in any warehouse's default storage remain held and

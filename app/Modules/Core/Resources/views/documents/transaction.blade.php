@@ -1,3 +1,8 @@
+@php
+    $warehouseTransfer = $module === 'inventory' && $kind === 'transfer';
+    $metaEntries = collect($meta)->filter(fn ($value) => filled($value))->all();
+    $metaColumns = $warehouseTransfer ? 3 : 2;
+@endphp
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -42,15 +47,16 @@
         .section-title { margin: 16pt 0 7pt; color: #31564b; font-size: 8pt; text-transform: uppercase; letter-spacing: .8pt; }
         .lines { width: 100%; border-collapse: collapse; table-layout: fixed; }
         .lines thead { display: table-header-group; }
-        .lines th { padding: 8pt 5pt; color: #fff; background: #245d4f; font-size: 7.5pt; font-weight: bold; text-align: left; word-wrap: break-word; }
-        .lines td { padding: 7pt 5pt; border-bottom: 1pt solid #dfe8e3; vertical-align: top; color: #30473f; font-size: 7.5pt; word-wrap: break-word; white-space: pre-line; }
-        .lines tbody tr:nth-child(even) { background: #f7faf8; }
+        .lines > thead > tr > th { padding: 8pt 5pt; color: #fff; background: #245d4f; font-size: 7.5pt; font-weight: bold; text-align: left; word-wrap: break-word; }
+        .lines > tbody > tr > td { padding: 7pt 5pt; vertical-align: top; color: #30473f; font-size: 7.5pt; word-wrap: break-word; white-space: pre-line; }
+        .lines > tbody > tr:nth-child(even) { background: #f7faf8; }
         .lines { border: 1pt solid #b8ccc4; }
-        .lines th { border: 1pt solid #d4e2dc; }
-        @if($module === 'inventory' && $kind === 'transfer')
-            .lines th { font-size: 10pt; font-weight: 700; background: #164638; }
+        .lines > thead > tr > th { border: 1pt solid #d4e2dc; }
+        @if($warehouseTransfer)
+            .lines > tbody > tr > td { border: 1pt solid #cbdad4; }
+        @else
+            .lines td { border: 1pt solid #cbdad4; }
         @endif
-        .lines td { border: 1pt solid #cbdad4; }
         .numeric { text-align: right !important; }
         .empty { padding: 18pt !important; color: #71847d !important; text-align: center; }
         .total-wrap { margin-top: 11pt; text-align: right; }
@@ -69,17 +75,52 @@
         .signatures td { width: 33.33%; padding-top: 7pt; color: #61766f; border-top: 1pt solid #94a79f; text-align: center; font-size: 7.5pt; }
         .footnote { margin-top: 18pt; padding-top: 7pt; color: #75867f; border-top: 1pt solid #dce6e1; font-size: 7pt; }
         .watermark { position: fixed; top: 245pt; left: 95pt; color: #eff2f0; font-size: 52pt; font-weight: bold; z-index: -1; }
+        .warehouse-transfer .lines { border: 0; table-layout: auto; }
+        .warehouse-transfer .lines > thead > tr > th { padding: 6pt; font-size: 9pt; background: #164638; }
+        .warehouse-transfer .lines > thead > tr > th:nth-child(1) { width: 44%; }
+        .warehouse-transfer .lines > thead > tr > th:nth-child(2),
+        .warehouse-transfer .lines > thead > tr > th:nth-child(3) { width: 21%; }
+        .warehouse-transfer .lines > thead > tr > th:nth-child(4) { width: 14%; }
+        .warehouse-transfer .lines > tbody > tr > td { padding: 4pt 6pt; font-size: 8pt; line-height: 1.25; }
+        .warehouse-transfer .top-rule { height: 4pt; margin-bottom: 9pt; }
+        .warehouse-transfer .brand-header { margin-bottom: 9pt; }
+        .warehouse-transfer .logo { width: 48pt; height: 48pt; }
+        .warehouse-transfer .company { max-width: 245pt; word-wrap: break-word; }
+        .warehouse-transfer .company-details { margin-top: 2pt; line-height: 1.2; }
+        .warehouse-transfer h1 { font-size: 17pt; }
+        .warehouse-transfer .title-row { padding-bottom: 6pt; }
+        .warehouse-transfer .meta { margin: 7pt 0 8pt; border-spacing: 4pt 2pt; }
+        .warehouse-transfer .meta td { width: auto; padding: 4pt 8pt; }
+        .warehouse-transfer .notes { margin-top: 9pt; padding: 6pt 9pt; }
+        .warehouse-transfer .signatures { margin-top: 17pt; }
+        .warehouse-transfer .footnote { margin-top: 9pt; padding-top: 5pt; }
+        .warehouse-transfer .transfer-closing { page-break-before: avoid; }
+        .warehouse-transfer .lines > tbody > .transfer-closing > td { padding: 0; border: 0; background: #fff; white-space: normal; }
         tr { page-break-inside: avoid; }
-        @media print { .toolbar { display: none; } }
+        @media print {
+            .toolbar { display: none; }
+            .warehouse-transfer .lines > thead { break-inside: avoid; }
+            .warehouse-transfer .top-rule { margin-bottom: 5pt; }
+            .warehouse-transfer .brand-header { margin-bottom: 2pt; }
+            .warehouse-transfer .brand-header td { line-height: 1.2; }
+            .warehouse-transfer .title-row { padding-bottom: 3pt; }
+            .warehouse-transfer .meta { margin: 3pt 0; }
+            .warehouse-transfer .meta td { padding: 3pt 6pt; }
+        }
     </style>
 </head>
-<body class="{{ $document->status }} {{ ($directSaleInvoice ?? false) ? 'direct-sale-invoice' : '' }}">
+<body class="{{ $document->status }} {{ ($directSaleInvoice ?? false) ? 'direct-sale-invoice' : '' }} {{ $warehouseTransfer ? 'warehouse-transfer' : '' }}">
     @if($printable)
         <div class="toolbar"><button type="button" onclick="window.print()">Print {{ strtolower($title) }} / Save as PDF</button></div>
     @endif
 
     @if($document->status !== 'posted')
         <div class="watermark">{{ $document->status === 'cancelled' ? 'CANCELLED' : ($document->status === 'reversed' ? 'REVERSED' : 'DRAFT') }}</div>
+    @endif
+
+    {{-- Dompdf repeats the transfer's company details and column headings as one table header. --}}
+    @if($warehouseTransfer)
+        <table class="lines"><thead><tr><td colspan="{{ count($columns) }}">
     @endif
 
     <div class="top-rule"></div>
@@ -108,30 +149,33 @@
 
     <div class="title-row">
         <h1>{{ $title }}</h1>
-        @unless($directSaleInvoice ?? false)<p class="module-label">{{ str_replace('-', ' ', $module) }} document</p>@endunless
+        @unless($warehouseTransfer || ($directSaleInvoice ?? false))<p class="module-label">{{ str_replace('-', ' ', $module) }} document</p>@endunless
     </div>
 
     @if($document->status !== 'posted')
         <div class="notice">{{ $document->status === 'cancelled' ? 'Cancelled document. It is retained for history and is no longer available for confirmation.' : ($document->status === 'reversed' ? 'Reversed document. Its linked opposite entry records the correction.' : 'Draft preview only. This document has not been confirmed or posted.') }}</div>
     @endif
 
-    @php($metaEntries = collect($meta)->filter(fn ($value) => filled($value))->all())
     @if($metaEntries)
         <table class="meta"><tbody>
-            @foreach(array_chunk($metaEntries, 2, true) as $metaPair)
+            @foreach(array_chunk($metaEntries, $metaColumns, true) as $metaPair)
                 <tr>
                     @foreach($metaPair as $label => $value)
                         <td><span class="meta-label">{{ $label }}</span><span class="meta-value">{{ $value }}</span></td>
                     @endforeach
-                    @if(count($metaPair) === 1)<td></td>@endif
+                    @if(! $warehouseTransfer && count($metaPair) === 1)<td></td>@endif
                 </tr>
             @endforeach
         </tbody></table>
     @endif
 
-    <p class="section-title">{{ ($directSaleInvoice ?? false) ? 'Invoice details' : 'Document details' }}</p>
-    <table class="lines">
-        <thead><tr>
+    @if($warehouseTransfer)
+        </td></tr>
+    @else
+        <p class="section-title">{{ ($directSaleInvoice ?? false) ? 'Invoice details' : 'Document details' }}</p>
+        <table class="lines"><thead>
+    @endif
+        <tr>
             @foreach($columns as $column)
                 @php($numericHeading = \Illuminate\Support\Str::contains(strtolower($column), ['quantity', 'accepted', 'rejected', 'pkr', 'amount', 'value', 'cost']))
                 <th class="{{ $numericHeading ? 'numeric' : '' }}">{{ $column }}</th>
@@ -149,8 +193,11 @@
             @empty
                 <tr><td class="empty" colspan="{{ max(count($columns), 1) }}">No line details recorded.</td></tr>
             @endforelse
-        </tbody>
-    </table>
+    @if($warehouseTransfer)
+            <tr class="transfer-closing"><td colspan="{{ count($columns) }}">
+    @else
+        </tbody></table>
+    @endif
 
     @if($total !== null)
         <div class="total-wrap">
@@ -168,5 +215,8 @@
 
     <table class="signatures"><tr><td>Prepared by</td><td>Checked / authorized by</td><td>Received / acknowledged by</td></tr></table>
     @unless($directSaleInvoice ?? false)<p class="footnote">{{ $kind === 'bill' ? 'This document records an obligation; it is not proof of payment.' : 'This document records the transaction details shown above.' }} Reprinted copies refer to the same transaction.</p>@endunless
+    @if($warehouseTransfer)
+        </td></tr></tbody></table>
+    @endif
 </body>
 </html>

@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\AccessRole;
+use App\Models\Company;
+use App\Models\CompanySetting;
 use App\Models\Document;
 use App\Models\Permission;
 use App\Models\StockBalance;
@@ -53,15 +55,19 @@ class DirectWarehouseTransferTest extends TestCase
             ->assertSee('Confirm transfer')->assertDontSee('Save draft for review')
             ->assertSee('Search by SKU, item, lot, roll or warehouse')
             ->assertSee('#'.$source.' '.$this->item->sku.' / '.$this->item->name.' / TRANSFER-LOT-01 (VOL-TRANSFER-01) / Unrolled / Main Warehouse (M)');
-        $this->post(route('inventory.documents.store'), $data)->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('inventory.documents.store'), $data)
+            ->assertRedirectToRoute('inventory.documents.index')
+            ->assertSessionHas('status', 'Warehouse transfer confirmed. Stock has moved.')
+            ->assertSessionHasNoErrors();
         $transfer = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
         $this->assertSame('posted', $transfer->status);
+        $this->get(route('inventory.documents.index'))->assertOk()->assertSeeText($transfer->number);
         $this->get(route('inventory.documents.show', $transfer))->assertOk()
             ->assertSeeTextInOrder(['From warehouse', 'To warehouse', $this->item->sku, 'Main Warehouse', 'Dispatch Warehouse', '20 M'])
             ->assertDontSeeText('Batch / lot')->assertDontSee('TRANSFER-LOT-01')->assertDontSee('VOL-TRANSFER-01')
             ->assertDontSeeText('Gain PKR/unit')->assertDontSeeText('FIFO layer #');
         $this->get(route('inventory.documents.print', $transfer))->assertOk()
-            ->assertSeeText(\App\Models\Company::findOrFail(1)->legal_name)
+            ->assertSeeText(Company::findOrFail(1)->legal_name)
             ->assertSeeText($transfer->number)->assertSeeText('Warehouse Transfer')
             ->assertSeeTextInOrder(['Total quantity', '20 M', $this->item->sku, 'Main Warehouse', 'Dispatch Warehouse', '20 M'])
             ->assertSeeText('Actual warehouse handover')->assertDontSee('TRANSFER-LOT-01')
@@ -71,11 +77,45 @@ class DirectWarehouseTransferTest extends TestCase
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
         $this->assertSame('80.000000', StockBalance::findOrFail($source)->on_hand_quantity);
         $this->assertSame('20.000000', $transfer->transfer->lines->first()->destination->balance->on_hand_quantity);
-        $this->post(route('inventory.documents.store'), $data)->assertRedirect()->assertSessionHasNoErrors();
+        $this->post(route('inventory.documents.store'), $data)
+            ->assertRedirectToRoute('inventory.documents.index')->assertSessionHasNoErrors();
         $this->assertSame(2, StockMovement::where('document_id', $transfer->id)->count());
         $data['lines'][0]['quantity'] = '21';
         $this->post(route('inventory.documents.store'), $data)->assertSessionHasErrors();
         $this->assertSame('80.000000', StockBalance::findOrFail($source)->on_hand_quantity);
+    }
+
+    public function test_transfer_pdf_fits_eleven_lines_and_paginates_larger_transfers(): void
+    {
+        Company::findOrFail(1)->update([
+            'legal_name' => 'Sample Textile Company',
+            'address_text' => 'Warehouse 17, Industrial Estate, Main Road, Faisalabad, Pakistan',
+            'email' => 'office@example.com',
+        ]);
+        CompanySetting::updateOrCreate(['setting_key' => 'company.invoice_contacts'], [
+            'value_json' => ['contacts' => [
+                ['name' => 'Main office', 'number' => '0300-1234567'],
+                ['name' => 'Dispatch office', 'number' => '0300-7654321'],
+            ]],
+            'updated_by' => $this->admin->id,
+        ]);
+        $this->destination->warehouse->update(['name' => 'Dispatch Warehouse']);
+        $this->item->update(['name' => 'Printed embroidered winter collection 3pc 10 colours']);
+        $source = $this->position($this->opening());
+
+        foreach ([11 => 1, 22 => 2] as $lineCount => $pageCount) {
+            $data = $this->payload($source);
+            $data['external_reference'] = 'Dispatch reference WT-12345';
+            $data['lines'] = array_fill(0, $lineCount, array_replace($data['lines'][0], ['quantity' => '1']));
+            $this->post(route('inventory.documents.store'), $data)
+                ->assertRedirectToRoute('inventory.documents.index')->assertSessionHasNoErrors();
+            $transfer = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
+
+            $this->get(route('inventory.documents.print', $transfer))->assertOk()
+                ->assertSeeTextInOrder(['Sample Textile Company', 'Main office', 'Dispatch office', 'office@example.com', 'From warehouse']);
+            $pdf = $this->get(route('inventory.documents.pdf', $transfer))->assertOk()->assertDownload();
+            $this->assertSame($pageCount, preg_match_all('~/Type /Page\b~', $pdf->getContent()));
+        }
     }
 
     public function test_post_failure_rolls_back_draft_positions_and_movements(): void
@@ -119,7 +159,8 @@ class DirectWarehouseTransferTest extends TestCase
         $this->get(route('inventory.documents.show', $draft))->assertOk()
             ->assertDontSeeText('Auto-generated batch')->assertDontSee($batch);
         $data['lock_version'] = $draft->lock_version;
-        $this->put(route('inventory.documents.update', $draft), $data)->assertRedirect()->assertSessionHasNoErrors();
+        $this->put(route('inventory.documents.update', $draft), $data)
+            ->assertRedirectToRoute('inventory.documents.index')->assertSessionHasNoErrors();
         $this->assertSame('posted', $draft->fresh()->status);
         $this->assertSame('80.000000', StockBalance::findOrFail($source)->on_hand_quantity);
     }

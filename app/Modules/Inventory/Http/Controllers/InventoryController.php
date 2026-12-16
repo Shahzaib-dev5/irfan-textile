@@ -97,11 +97,15 @@ class InventoryController extends Controller
     {
         $this->authorize($document?->exists ? 'update' : 'create', $document?->exists ? $document : Document::class);
         $transfer = $request->validated('kind') === 'transfer';
-        $saved = $transfer
-            ? $service->confirmTransfer($request->user()->id, $request->validated(), $document?->id)
-            : $service->save($request->user()->id, $request->validated(), $document?->id);
+        if ($transfer) {
+            $service->confirmTransfer($request->user()->id, $request->validated(), $document?->id);
 
-        return redirect()->route('inventory.documents.show', $saved)->with('status', $transfer ? 'Warehouse transfer confirmed. Stock has moved.' : 'Draft saved. Stock changes only when posted.');
+            return redirect()->route('inventory.documents.index')->with('status', 'Warehouse transfer confirmed. Stock has moved.');
+        }
+
+        $saved = $service->save($request->user()->id, $request->validated(), $document?->id);
+
+        return redirect()->route('inventory.documents.show', $saved)->with('status', 'Draft saved. Stock changes only when posted.');
     }
 
     private function authorizeDocument(Document $document): void
@@ -146,7 +150,11 @@ class InventoryController extends Controller
             'post' => $service->post($actor, $document->id, $data['posting_key'], $version), 'cancel' => $service->cancel($actor, $document->id, $version, $data['reason']), 'reserve' => $service->reserve($actor, $document->id, $version, $data['expires_at'] ?? null), 'release' => $service->release($actor, $document->id, $version, $data['reason']), 'reverse' => $target = $service->reverse($actor, $document->id, $data['document_date'], $data['reason'], $data['posting_key'])
         };
 
-        return redirect()->route('inventory.documents.show', $target)->with('status', ucfirst($action).' completed.');
+        $redirect = $action === 'post' && $document->transfer()->exists()
+            ? redirect()->route('inventory.documents.index')
+            : redirect()->route('inventory.documents.show', $target);
+
+        return $redirect->with('status', ucfirst($action).' completed.');
     }
 
     public function movements(Request $request)
