@@ -47,6 +47,9 @@
         .lines tbody tr:nth-child(even) { background: #f7faf8; }
         .lines { border: 1pt solid #b8ccc4; }
         .lines th { border: 1pt solid #d4e2dc; }
+        @if($module === 'inventory' && $kind === 'transfer')
+            .lines th { font-size: 10pt; font-weight: 700; background: #164638; }
+        @endif
         .lines td { border: 1pt solid #cbdad4; }
         .numeric { text-align: right !important; }
         .empty { padding: 18pt !important; color: #71847d !important; text-align: center; }

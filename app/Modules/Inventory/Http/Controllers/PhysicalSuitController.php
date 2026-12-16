@@ -25,7 +25,10 @@ class PhysicalSuitController extends Controller
     public function index(Request $request, InventoryInquiry $inquiry)
     {
         $fabric = $request->routeIs('physical-stock.fabric');
-        $positions = $inquiry->positions($request->only('q', 'warehouse_id', 'quality_status') + ['item_type' => $fabric ? 'processed_fabric' : 'finished']);
+        $positions = $inquiry->positions($request->only('q', 'warehouse_id', 'quality_status') + [
+            'item_type' => $fabric ? 'processed_fabric' : 'finished',
+            'hide_zero' => ! $fabric,
+        ]);
         $positions->getCollection()->load('lot.item.category', 'lot.item.variant.design', 'lot.item.variant.color');
         $warehouses = WarehouseAccess::restrict(Warehouse::query(), 'warehouses.id')->orderBy('name')->get();
 

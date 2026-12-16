@@ -67,8 +67,11 @@
                     return;
                 }
 
-                picker.add(new Option(payload.label, payload.id, true, true));
-                picker.options[0].text = 'Choose a finished textile item';
+                const option = new Option(payload.label, payload.label);
+                option.dataset.itemId = payload.id;
+                picker.list.append(option);
+                picker.value = payload.label;
+                picker.dispatchEvent(new Event('input'));
                 form.reset();
                 form.querySelector('input[type="search"]').dispatchEvent(new Event('input'));
                 dialog.close();

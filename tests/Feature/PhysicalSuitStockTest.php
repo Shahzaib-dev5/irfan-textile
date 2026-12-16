@@ -45,13 +45,23 @@ class PhysicalSuitStockTest extends TestCase
         $this->assertSame($doc->id, $service->confirm($this->admin->id, $d)->id);
         $this->assertSame(1, StockMovement::count());
         $this->assertSame('VOL-12', StockLot::where('lot_number', 'READY-001')->value('external_lot_reference'));
-        $this->get(route('physical-stock.index'))->assertOk()->assertSee('VOL-12')->assertSee('5000.0000');
+        $this->get(route('physical-stock.index'))->assertOk()->assertSee('5000.0000')
+            ->assertDontSee('Batch / Vol reference')->assertDontSee('READY-001')->assertDontSee('VOL-12');
         $this->get(route('physical-stock.create'))->assertOk()->assertSee('Add ready suits');
         $this->get(route('physical-stock.fabric'))->assertOk();
         $this->assertSame('0.0000', app(FinanceReports::class)->integrity($this->date)['inventory_difference']);
         $d['quantity'] = '21';
         $this->expectException(ValidationException::class);
         $service->confirm($this->admin->id, $d);
+    }
+
+    public function test_zero_on_hand_suits_are_excluded_before_pagination(): void
+    {
+        $doc = app(PhysicalSuitStock::class)->confirm($this->admin->id, $this->data());
+        $this->inventory->reverse($this->admin->id, $doc->id, $this->date, 'Correct opening count', (string) Str::uuid());
+        $this->get(route('physical-stock.index'))->assertOk()
+            ->assertViewHas('positions', fn ($positions) => $positions->total() === 0)
+            ->assertSeeText('No stock records match this selection.');
     }
 
     public function test_conversion_consumes_material_and_preserves_value(): void
@@ -151,7 +161,10 @@ class PhysicalSuitStockTest extends TestCase
         $category = $this->variant->item->category;
         $payload = ['sku' => 'SUIT-POPUP', 'name' => 'Lawn suit', 'category_id' => $category->id];
         $this->get(route('physical-stock.create'))->assertOk()
-            ->assertSee('Add textile item')->assertSee('Source / inspection notes (optional)')
+            ->assertSee('New item')->assertSeeText('Source / inspection notes (optional)')
+            ->assertSeeInOrder(['Stock source', 'Item and quantity', 'Finished textile item', 'Search and choose an item', 'Quality and traceability', 'Opening stock details'], false)
+            ->assertSee('list="ready-suit-item-options"', false)
+            ->assertDontSee('Search stock source')->assertDontSee('Search warehouses')->assertDontSee('Search quality statuses')
             ->assertSee('name="item_id"', false)->assertDontSee('name="product_variant_id"', false);
         $response = $this->postJson(route('physical-stock.items.store'), $payload + ['item_type' => 'service'])
             ->assertCreated()->assertJsonPath('label', 'SUIT-POPUP / Lawn suit / '.$category->name);
@@ -161,7 +174,9 @@ class PhysicalSuitStockTest extends TestCase
         $this->assertFalse($item->variant()->exists());
         $this->assertSame(0, StockMovement::count());
         $this->postJson(route('physical-stock.items.store'), $payload)->assertUnprocessable()->assertJsonValidationErrors('sku');
-        $this->get(route('physical-stock.create', ['item' => $item->id]))->assertOk()->assertSee('value="'.$item->id.'" selected', false);
+        $this->get(route('physical-stock.create', ['item' => $item->id]))->assertOk()
+            ->assertSee('name="item_id" x-ref="itemId" value="'.$item->id.'"', false)
+            ->assertSeeInOrder(['id="ready-suit-item"', 'value="'.e($item->readySuitLabel()).'"', '<datalist id="ready-suit-item-options">'], false);
 
         $data = $this->data();
         unset($data['product_variant_id'], $data['remarks']);
@@ -185,7 +200,7 @@ class PhysicalSuitStockTest extends TestCase
         $operator->accessRoles()->attach($role->id, ['assigned_by' => $this->admin->id]);
 
         $this->actingAs($operator)->get(route('physical-stock.create'))->assertOk()->assertSee($this->variant->item->sku)
-            ->assertDontSee('Add textile item');
+            ->assertDontSee('id="open-ready-suit-item"', false);
         $this->postJson(route('physical-stock.items.store'), [])->assertForbidden();
     }
 

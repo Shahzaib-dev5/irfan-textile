@@ -54,8 +54,9 @@ Processing → Processed fabric inventory → Physical Suit Stock → Add ready 
 → Wholesale order/dispatch/invoice → Finance receipt and settlement.
 
 Physical Suit Stock lists article/SKU, name, category, optional design, color and suit configuration,
-batch/lot, Vol reference, warehouse/location, quality, on-hand, reserved,
-available and carrying value. Article definitions still belong to Catalog.
+warehouse, quality, on-hand, reserved,
+available and carrying value. Ready suits hide batch and volume references and
+exclude positions with zero on-hand quantity before pagination. Article definitions still belong to Catalog.
 Vol reference uses the existing lot external reference; it is not a new master.
 Batch number is a unique stock lot. Add Ready Suits generates one when the
 field is blank. Warehouse transfers preserve that identity.
@@ -77,8 +78,10 @@ Stock entry has two sources:
 Source / inspection notes are optional. Opening stock uses the schedule
 reference in its adjustment explanation when supplied and uses a Ready Suit
 opening count explanation when both fields are blank. A production receipt
-marked Rejected records the selected status in its report note. Search fields
-filter the dropdowns on the form and in the textile item popup.
+marked Rejected records the selected status in its report note. Stock source
+uses two radio options. Finished textile item search and selection share one
+field. Material lots and categories in the textile item popup also have search.
+The Ready Suit form defaults Quality to Inspected and ready for sale (`released`).
 
 No manual editable balance or cost-free daily stock creation is introduced.
 Complex WIP, separately measured wastage, recoverable scrap, added conversion

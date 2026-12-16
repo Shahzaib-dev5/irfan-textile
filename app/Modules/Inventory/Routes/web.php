@@ -22,6 +22,8 @@ Route::middleware(['auth', 'active.user'])->prefix('inventory')->name('inventory
         Route::get('/documents', [InventoryController::class, 'documents'])->name('documents.index');
         Route::get('/documents/create', [InventoryController::class, 'form'])->name('documents.create')->middleware('permission:inventory.manage');
         Route::get('/documents/{document}', [InventoryController::class, 'show'])->name('documents.show');
+        Route::get('/documents/{document}/print', [InventoryController::class, 'transferReport'])->name('documents.print');
+        Route::get('/documents/{document}/pdf', [InventoryController::class, 'transferReport'])->name('documents.pdf');
         Route::get('/documents/{document}/edit', [InventoryController::class, 'form'])->name('documents.edit')->middleware('permission:inventory.manage');
     });
     Route::post('/direct-fabric-purchase', [InventoryController::class, 'storeDirectFabricPurchase'])->name('direct-fabric-purchase.store');

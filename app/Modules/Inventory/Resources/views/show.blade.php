@@ -1,12 +1,22 @@
 @extends('module.core::layouts.app')
 @section('title',$document->number ?? 'Inventory draft')
 @section('content')
-<div class="mb-6 flex flex-wrap items-start justify-between gap-4"><div><h1 class="text-2xl font-semibold">{{ $document->number ?? 'Draft #'.$document->id }}</h1><p class="mt-2 text-sm text-slate-500">{{ $document->type->name }} · {{ $document->document_date->format('d M Y') }} · {{ ucfirst($document->status) }}</p></div><div class="flex gap-3">@can('update',$document)<a class="rounded-lg border border-line bg-white px-4 py-2 text-sm" href="{{ route('inventory.documents.edit',$document) }}">Edit draft</a>@endcan<button onclick="window.print()" class="rounded-lg border border-line bg-white px-4 py-2 text-sm">Print document</button></div></div>
+<div class="mb-6 flex flex-wrap items-start justify-between gap-4"><div><h1 class="text-2xl font-semibold">{{ $document->number ?? 'Draft #'.$document->id }}</h1><p class="mt-2 text-sm text-slate-500">{{ $document->type->name }} · {{ $document->document_date->format('d M Y') }} · {{ ucfirst($document->status) }}</p></div><div class="flex gap-3">@can('update',$document)<a class="rounded-lg border border-line bg-white px-4 py-2 text-sm" href="{{ route('inventory.documents.edit',$document) }}">Edit draft</a>@endcan
+@if($document->transfer)
+    <a class="rounded-lg bg-brand px-4 py-2 text-sm text-white" href="{{ route('inventory.documents.pdf', $document) }}">Download PDF</a>
+    <a target="_blank" rel="noopener" class="rounded-lg border border-line bg-white px-4 py-2 text-sm" href="{{ route('inventory.documents.print', $document) }}">Print document</a>
+@else
+    <button onclick="window.print()" class="rounded-lg border border-line bg-white px-4 py-2 text-sm">Print document</button>
+@endif
+</div></div>
 @if($document->reversal_of_document_id)<p class="mb-5 rounded-lg bg-amber-50 p-4 text-sm">Compensates <a class="underline" href="{{ route('inventory.documents.show',$document->reversal_of_document_id) }}">document #{{ $document->reversal_of_document_id }}</a>. {{ $document->reason }}</p>@endif
-<section class="mb-6 rounded-xl border border-line bg-white p-6"><p class="text-sm"><strong>Evidence:</strong> {{ $document->adjustment?->reference ?? $document->external_reference ?? '—' }}</p><p class="mt-2 text-sm text-slate-600">{{ $document->adjustment?->explanation ?? $document->transfer?->remarks }}</p><div class="mt-5 overflow-x-auto"><table class="w-full whitespace-nowrap text-left text-sm"><thead class="border-b text-slate-500"><tr><th class="p-3">Line / Item / Lot</th><th class="p-3">From / Location</th><th class="p-3">To / Count</th><th class="p-3">Quantity (base unit)</th><th class="p-3">Gain PKR/unit</th></tr></thead><tbody>
+@if($document->transfer)
+    @include('module.inventory::transfer-details', ['transfer' => $document->transfer])
+@elseif($document->adjustment)
+<section class="mb-6 rounded-xl border border-line bg-white p-6"><p class="text-sm"><strong>Evidence:</strong> {{ $document->adjustment->reference ?? $document->external_reference ?? '—' }}</p><p class="mt-2 text-sm text-slate-600">{{ $document->adjustment->explanation }}</p><div class="mt-5 overflow-x-auto"><table class="w-full whitespace-nowrap text-left text-sm"><thead class="border-b text-slate-500"><tr><th class="p-3">Line / Item / Lot</th><th class="p-3">Location</th><th class="p-3">Count</th><th class="p-3">Quantity change (base unit)</th><th class="p-3">Added stock cost (PKR/unit)</th></tr></thead><tbody>
 @foreach($document->adjustment?->lines ?? [] as $line)<tr class="border-b border-line"><td class="p-3">{{ $line->line_no }} · {{ $line->position->lot->item->sku }} / {{ $line->position->lot->lot_number }}</td><td class="p-3">{{ $line->position->location->code }}</td><td class="p-3">{{ $line->counted_quantity ?? '—' }}@if($line->expected_quantity!==null)<div class="text-xs">Expected {{ $line->expected_quantity }}</div>@endif</td><td class="p-3">{{ $line->quantity_delta }}</td><td class="p-3">{{ $line->positive_unit_cost_pkr ?? 'FIFO' }}</td></tr>@endforeach
-@foreach($document->transfer?->lines ?? [] as $line)<tr class="border-b border-line"><td class="p-3">{{ $line->line_no }} · {{ $line->source->lot->item->sku }} / {{ $line->source->lot->lot_number }}</td><td class="p-3">{{ $line->source->location->code }}</td><td class="p-3">{{ $line->destination->location->code }}</td><td class="p-3">{{ $line->quantity }}</td><td class="p-3">FIFO layer #{{ $line->source_stock_cost_layer_id }}</td></tr>@endforeach
 </tbody></table></div></section>
+@endif
 @if($document->status==='draft')<div class="mb-6 grid gap-5 lg:grid-cols-2">
 @foreach(['post'=>'Post document','reserve'=>'Reserve transfer stock','release'=>'Release reservations','cancel'=>'Cancel draft'] as $action=>$label)
 @php($permission=match($action){'post'=>'post','reserve','release'=>'reserve',default=>'manage'})

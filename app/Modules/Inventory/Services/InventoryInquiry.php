@@ -25,6 +25,7 @@ class InventoryInquiry
             ->when($filters['q'] ?? null, fn ($q, $search) => $q->where(fn ($s) => $s->whereHas('lot', fn ($l) => $l->where('lot_number', 'like', '%'.$search.'%')->orWhereHas('item', fn ($i) => $i->where('sku', 'like', '%'.$search.'%')->orWhere('name', 'like', '%'.$search.'%')))->orWhereHas('roll', fn ($r) => $r->where('roll_number', 'like', '%'.$search.'%'))))
             ->when($filters['warehouse_id'] ?? null, fn ($q, $id) => $q->whereHas('location', fn ($l) => $l->where('warehouse_id', $id)))
             ->when($filters['quality_status'] ?? null, fn ($q, $status) => $q->whereHas('lot', fn ($l) => $l->where('quality_status', $status)))
+            ->when($filters['hide_zero'] ?? false, fn ($q) => $q->having('ledger_quantity', '<>', 0))
             ->orderBy('id')->paginate(25)->withQueryString();
     }
 

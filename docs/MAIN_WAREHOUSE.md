@@ -24,6 +24,10 @@ schema migration, data reset or backup restoration is part of this correction.
   existing stock/FIFO services remain authoritative, with the creation key reused
   for posting replay protection. Failed posting rolls back the draft and movements.
   Opening/adjustment screens retain their existing draft workflow.
+  Transfer details and printouts show the item, both warehouse names and
+  quantity with its unit. Batch numbers and lot references are hidden.
+  Print document and Download PDF use the company-branded transaction layout
+  with transfer remarks and separate quantity totals for each unit.
 - Stock reports show actual warehouse names and allow filtering by warehouse.
 - Vendor custody is assigned automatically; it does not create another warehouse.
 - Damaged/unchecked returns in any warehouse's default storage remain held and

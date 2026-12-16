@@ -4,6 +4,8 @@ namespace App\Modules\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
+use App\Modules\Core\Services\TransactionDocumentRenderer;
+use App\Modules\Inventory\Services\TransferReport;
 use App\Models\Document;
 use App\Models\Item;
 use App\Models\ItemCategory;
@@ -102,12 +104,30 @@ class InventoryController extends Controller
         return redirect()->route('inventory.documents.show', $saved)->with('status', $transfer ? 'Warehouse transfer confirmed. Stock has moved.' : 'Draft saved. Stock changes only when posted.');
     }
 
-    public function show(Document $document)
+    private function authorizeDocument(Document $document): void
     {
         abort_unless($document->type->module_code === 'inventory', 404);
         WarehouseAccess::assertDocument(auth()->id(), $document);
         $this->authorize('viewAny', Document::class);
-        $document->load(['type', 'adjustment.lines.position.lot.item', 'adjustment.lines.position.location', 'transfer.lines.source.lot.item', 'transfer.lines.source.location', 'transfer.lines.destination.location', 'movements.position.lot.item', 'movements.position.location', 'events', 'journal.lines.account']);
+    }
+
+    public function transferReport(Request $request, Document $document, TransferReport $report, TransactionDocumentRenderer $renderer)
+    {
+        $this->authorizeDocument($document);
+        abort_unless($document->transfer, 404);
+
+        return $renderer->render($report->data($document), $request->routeIs('inventory.documents.print'));
+    }
+
+    public function show(Document $document)
+    {
+        $this->authorizeDocument($document);
+        $document->load([
+            'type', 'adjustment.lines.position.lot.item', 'adjustment.lines.position.location',
+            'transfer.lines.source.lot.item.baseUnit', 'transfer.lines.source.location.warehouse',
+            'transfer.lines.destination.location.warehouse', 'movements.position.lot.item',
+            'movements.position.location', 'events', 'journal.lines.account',
+        ]);
         if ($document->type->code === 'fabric_cutting') {
             return redirect()->route('processing.cutting.show', $document);
         }
