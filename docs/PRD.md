@@ -104,8 +104,10 @@ Full-recovery unpack only, no nested/post-sales repacking or invented costs. See
 
 Manufacturing requirements are implemented by the nine approved BOM/batch/report
 tables, the Production sidebar workspace and existing stock/accounting services.
-A batch allocates one finished design/color variant and freezes its component
-plan. Actual conversion reports may receive partial finished suits, same-unit
+A batch allocates one finished suit SKU and freezes its component plan through
+the product variant link. Add ready suits provides that link automatically for
+a Finished Product Textile Item without a design/color configuration. Actual
+conversion reports may receive partial finished suits, same-unit
 intermediate WIP and recoverable scrap while recording measured loss. Completion
 requires the planned output accounted and no intermediate WIP/vendor custody.
 Direct Confirm and optional Save for later preserve the admin workflow. A fully

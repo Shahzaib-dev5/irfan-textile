@@ -25,4 +25,16 @@ class ProductVariant extends CatalogMaster
     {
         return $this->belongsTo(Color::class);
     }
+
+    public function isAvailableForManufacturing(): bool
+    {
+        return $this->is_active
+            && ($this->design_id === null || $this->design?->is_active)
+            && ($this->color_id === null || $this->color?->is_active);
+    }
+
+    public function designColorLabel(): ?string
+    {
+        return $this->design && $this->color ? $this->design->name.' / '.$this->color->name : null;
+    }
 }

@@ -1,5 +1,26 @@
 # Testing and validation
 
+## Ready Suit textile item selection (2026-12-16)
+
+`PhysicalSuitStockTest` passed 10 tests and 100 assertions on PHP 8.4.9 with
+MariaDB 10.4.32. Coverage includes popup authorization and duplicate SKU
+validation, selection by item ID, both posting sources, retry safety, production
+and Wholesale compatibility, and rollback of the internal link if posting fails.
+A headless Edge smoke check with a simulated API verified opening, cancelling,
+validation feedback, auto-selecting the saved item and preserving the stock form.
+Route registration, Blade compilation, Pint, the Vite build and `git diff --check`
+passed.
+
+The wider Catalog, Finance Sales, Finished Goods, Production and Sales test
+selection ran 84 tests with 76 passing. All eight failures reproduced against
+the original code at `d98d654` and concern workspace redirects, Catalog markup
+expectations or a Processing request hash.
+
+The Laravel migration ran on the isolated test database. The standalone SQL
+ran separately on the local ERP database and registered batch 28. The existing
+variant fingerprint and operational row counts matched before and after. Exact
+MySQL 8.4 deployment and live operator acceptance remain pending.
+
 ## Ledger export dates and descriptions (2026-12-15)
 
 Five focused Finance, Direct Supplier Bill and Direct Sale tests passed with

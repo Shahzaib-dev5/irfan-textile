@@ -14,12 +14,12 @@ const browser = process.env.SALES_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
 ].find(existsSync);
 assert.ok(browser, 'Set SALES_BROWSER to a compatible Chromium executable.');
-for (const kind of ['overview','order','dispatch','invoice','return','credit','show','availability','history']) assert.ok(existsSync(join(fixtures,kind+'.html')), 'Export PHPUnit browser fixtures first: '+kind);
+for (const kind of ['overview','order','dispatch','direct-dispatch','invoice','return','credit','show','availability','history']) assert.ok(existsSync(join(fixtures,kind+'.html')), 'Export PHPUnit browser fixtures first: '+kind);
 const pause = (ms) => new Promise((r) => setTimeout(r,ms));
 const server = createServer((req,res) => {
     const pathname = new URL(req.url,'http://127.0.0.1').pathname;
     if (pathname === '/sales/items') { res.writeHead(200,{'content-type':'application/json'});res.end(readFileSync(join(fixtures,'items.json')));return; }
-    const fixture = /^\/(overview|order|dispatch|invoice|return|credit|show|availability|history)\.html$/.exec(pathname);
+    const fixture = /^\/(overview|order|dispatch|direct-dispatch|invoice|return|credit|show|availability|history)\.html$/.exec(pathname);
     if (fixture) {
         const origin='http://127.0.0.1:'+server.address().port;
         const html=readFileSync(join(fixtures,fixture[1]+'.html'),'utf8').replace(/https?:\/\/[^/"\s<>]+/g,origin);
@@ -71,7 +71,7 @@ try {
         await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await pause(100);
         const width=await evaluate('({content:document.documentElement.scrollWidth,viewport:window.innerWidth})');
         assert.ok(width.content<=width.viewport+1,kind+' overflows mobile width: '+JSON.stringify(width));
-        await evaluate("document.querySelector('[aria-label=\"Open navigation\"]').click()");await pause(100);
+        await evaluate("document.querySelector('[aria-label=\"Toggle navigation\"]').click()");await pause(100);
         assert.ok(await evaluate("Alpine.$data(document.body).sidebarOpen"));
         // Synthetic URLs are not Wholesale Sales routes, so explicitly open the category first.
         await evaluate("(()=>{const b=document.querySelector('[aria-controls=\"sales-sidebar-links\"]');if(b.getAttribute('aria-expanded')!=='true')b.click();})()");await pause(200);
@@ -83,6 +83,52 @@ try {
         await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}).then(r=>writeFileSync(join(fixtures,kind+'-mobile.png'),Buffer.from(r.data,'base64')));
         await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     };
+    await open('direct-dispatch');
+    await waitFor("document.getElementsByName('lines[0][item_id]')[0]?.options.length > 1");
+    await evaluate(`(async () => {
+        const form = document.querySelector('form[x-data]');
+        const model = Alpine.$data(form);
+        const field = (name, index = 0) => form.elements.namedItem('lines[' + index + '][' + name + ']');
+        const box = (name, index) => field(name, index).closest('[x-data="partySearch"]');
+        const check = (condition, message) => { if (!condition) throw new Error(message); };
+        const search = async (name, term, index) => {
+            const wrapper = box(name, index);
+            const input = wrapper.querySelector('input[type=search]');
+            input.focus();
+            input.value = term;
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+            await Alpine.nextTick();
+            return wrapper.querySelector('[role=option]');
+        };
+        const item = model.sources[0];
+        const lot = model.positions.find(position => position.item_id === item.id);
+        const sku = item.label.split(' / ')[0];
+        const lotNumber = lot.label.split(' / ')[1];
+        check(!await search('stock_position_id', lotNumber), 'A lot needs a selected item.');
+        check(await search('item_id', sku), 'SKU search should find the item.');
+        box('item_id').querySelector('input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+        await Alpine.nextTick();
+        check(field('item_id').value === String(item.id), 'Keyboard search should select the item.');
+        const lotMatch = await search('stock_position_id', lotNumber);
+        check(lotMatch, 'Lot search should find stock belonging to the selected item.');
+        lotMatch.click();
+        check(field('stock_position_id').value === String(lot.id), 'The selected lot ID should be submitted.');
+        model.add();
+        await Alpine.nextTick();
+        check(await search('item_id', sku, 1), 'The second line should have its own search.');
+        check(field('stock_position_id').value === String(lot.id) && !field('stock_position_id', 1).value,
+            'Searching the second line should leave the first line selected.');
+        const warehouse = form.elements.namedItem('warehouse_id');
+        const empty = [...warehouse.options].find(option => option.value
+            && !model.positions.some(position => String(position.warehouse_id) === option.value));
+        check(empty, 'Fixture should contain a warehouse without stock.');
+        warehouse.value = empty.value;
+        warehouse.dispatchEvent(new Event('change', {bubbles: true}));
+        await Alpine.nextTick();
+        check(!await search('item_id', sku) && !field('stock_position_id').value,
+            'Sources should respect the warehouse filter.');
+    })()`);
+    await mobile('direct-dispatch');
     for(const kind of ['overview','show','availability','history']) { await open(kind); await mobile(kind); }
     for(const kind of ['order','dispatch','invoice','return','credit']) {
         await open(kind);
@@ -100,7 +146,7 @@ try {
         await mobile(kind);
     }
     assert.deepEqual(errors,[],'Browser JavaScript errors');
-    console.log('PASS nine Wholesale Sales screens: desktop/mobile, sidebar, all document forms, stable line keys, direct confirmation and no JavaScript errors');
+    console.log('PASS ten Wholesale Sales screens: desktop/mobile, sidebar, Direct Dispatch search, stable line keys, direct confirmation and no JavaScript errors');
 } catch(error) {
     if(browserLog)console.error(browserLog.slice(-3000));
     throw error;

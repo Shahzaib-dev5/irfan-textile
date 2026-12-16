@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -43,6 +45,23 @@ class Item extends CatalogMaster
     public function variant(): HasOne
     {
         return $this->hasOne(ProductVariant::class);
+    }
+
+    #[Scope]
+    protected function readySuit(Builder $query): void
+    {
+        $query->where('item_type', 'finished')->where('is_active', true)->where('is_stocked', true)
+            ->whereHas('baseUnit', fn ($unit) => $unit->where('code', 'SUIT')->where('is_active', true)
+                ->where('dimension', 'count')->where('decimal_places', 0))
+            ->whereDoesntHave('variant', fn ($variant) => $variant->where(fn ($variant) => $variant
+                ->where('is_active', false)
+                ->orWhereHas('design', fn ($design) => $design->where('is_active', false))
+                ->orWhereHas('color', fn ($color) => $color->where('is_active', false))));
+    }
+
+    public function readySuitLabel(): string
+    {
+        return $this->sku.' / '.$this->name.' / '.$this->category->name;
     }
 
     public function isFabric(): bool

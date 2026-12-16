@@ -1,5 +1,6 @@
-@props(['label' => 'Search parties'])
+@props(['label' => 'Search parties', 'enabled' => true])
 
+@if($enabled)
 <span {{ $attributes->class(['block min-w-0']) }} x-data="partySearch" x-id="['party-results']"
     @click.outside="closePartyResults()"
     @focusout="if (!$el.contains($event.relatedTarget)) closePartyResults()">
@@ -27,3 +28,6 @@
         </span>
     </span>
 </span>
+@else
+<span {{ $attributes->class(['block min-w-0']) }}>{{ $slot }}</span>
+@endif

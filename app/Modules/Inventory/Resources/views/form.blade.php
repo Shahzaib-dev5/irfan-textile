@@ -19,7 +19,16 @@ $initialLines=old('lines',$draftLines ?: [['quality_status'=>'pending']]);
 <label class="text-sm md:col-span-2">Explanation / evidence<textarea required minlength="5" maxlength="1000" name="explanation" class="mt-1 block w-full rounded-lg border-line">{{ old('explanation',$header?->explanation ?? $header?->remarks) }}</textarea><span class="mt-1 block text-xs text-slate-500">{{ $kind==='transfer' ? 'Enter the reason or handover reference for this warehouse transfer.' : 'For opening or count gains, enter supported carrying cost. Explain any zero-cost stock here.' }}</span></label></div>
 <template x-for="(line,index) in lines" :key="index"><section class="rounded-xl border border-line bg-white p-6"><div class="mb-4 flex justify-between"><h2 class="font-semibold" x-text="'Line '+(index+1)"></h2><button type="button" x-show="lines.length>1" @click="lines.splice(index,1)" class="text-sm text-red-700">Remove</button></div><div class="grid gap-5 md:grid-cols-2">
 @if($kind==='transfer')
-<label class="text-sm">Source stock position<select required :name="'lines['+index+'][source_stock_position_id]'" x-model="line.source_stock_position_id" class="mt-1 block w-full rounded-lg border-line"><option value="">Choose stock</option>@foreach($positions as $position)<option value="{{ $position->id }}">#{{ $position->id }} {{ $position->lot->item->sku }} / {{ $position->lot->lot_number }} / {{ $position->roll?->roll_number ?? 'Unrolled' }} / {{ $position->location->display_name }} ({{ $position->lot->item->baseUnit->code }})</option>@endforeach</select></label>
+<x-erp.party-search label="Search by SKU, item, lot, roll or warehouse">
+    <label class="block text-sm">Source stock position
+        <select required :name="'lines['+index+'][source_stock_position_id]'" x-model="line.source_stock_position_id" class="mt-1 block w-full rounded-lg border border-line px-3 py-2">
+            <option value="">Choose stock</option>
+            @foreach($positions as $position)
+                <option value="{{ $position->id }}">#{{ $position->id }} {{ $position->lot->item->sku }} / {{ $position->lot->item->name }} / {{ $position->lot->lot_number }}{{ $position->lot->external_lot_reference ? ' ('.$position->lot->external_lot_reference.')' : '' }} / {{ $position->roll?->roll_number ?? 'Unrolled' }} / {{ $position->location->display_name }} ({{ $position->lot->item->baseUnit->code }})</option>
+            @endforeach
+        </select>
+    </label>
+</x-erp.party-search>
 <x-erp.main-warehouse-field bind-name="'lines['+index+'][destination_location_id]'" model="line.destination_location_id" :locations="$locations" />
 <label class="text-sm">Transfer quantity (positive, base unit)<input required inputmode="decimal" :name="'lines['+index+'][quantity]'" x-model="line.quantity" class="mt-1 block w-full rounded-lg border-line"></label>
 @else

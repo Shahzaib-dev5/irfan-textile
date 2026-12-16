@@ -120,8 +120,9 @@ See [FINISHED_GOODS_COSTING.md](FINISHED_GOODS_COSTING.md).
 1. Publish an active SUIT variant recipe before confirming a production plan.
    Each component specifies base-unit net quantity and planned loss fraction <1.
    Recipes cannot consume themselves or form recursive component graphs.
-2. Batch confirmation freezes net/gross material requirements and design/color
-   identity through the immutable BOM. It creates no inventory or reservation.
+2. Batch confirmation freezes net/gross material requirements and the finished
+   SKU through the immutable BOM, including design/color when configured.
+   It creates no inventory or reservation.
 3. Ordinary production reports require real released internal company inputs,
    positive actual quantities, compatible same-unit substitutions and explicit
    authorization/reasons for extra or over-plan consumption. Contractor custody

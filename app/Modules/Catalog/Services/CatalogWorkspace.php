@@ -24,7 +24,7 @@ class CatalogWorkspace
         'processed_fabric' => ['title' => 'Processed fabric', 'help' => 'Fabric after processing, such as dyed cotton or embroidered pieces. Choose M or whole PCS, SET or THAAN for this item.', 'example' => 'Dyed cotton / M or embroidered fabric / PCS'],
         'trim' => ['title' => 'Material / consumable', 'help' => 'Thread, lace or other physical supplies. Choose their actual measurement unit.', 'example' => 'Thread / KG or PCS'],
         'packaging' => ['title' => 'Packaging material', 'help' => 'Bags, boxes and other packing supplies. Choose the unit you count or measure.', 'example' => 'Suit bag / PCS'],
-        'finished' => ['title' => 'Finished product', 'help' => 'Use SUIT for an individual finished variant, or PACK for a separate packed assortment. Define PACK contents under Finished goods.', 'example' => 'Individual suit / SUIT or assortment / PACK'],
+        'finished' => ['title' => 'Finished product', 'help' => 'Use SUIT for a finished textile item you can select in Add ready suits. Use PACK for a separate packed assortment and define its contents under Finished Goods.', 'example' => 'Individual suit / SUIT or assortment / PACK'],
         'scrap' => ['title' => 'Scrap', 'help' => 'Reusable or saleable waste defined as its own item. Choose its physical unit.', 'example' => 'Cotton offcuts / KG'],
         'service' => ['title' => 'Nonstock service', 'help' => 'A service definition with no physical stock or fabric rolls.', 'example' => 'Service / SVC'],
     ];

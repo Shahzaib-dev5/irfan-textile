@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\AccessRole;
 use App\Models\BillOfMaterial;
 use App\Models\Document;
+use App\Models\Item;
+use App\Models\ManufacturingBatch;
 use App\Models\Permission;
 use App\Models\StockLot;
 use App\Models\StockMovement;
@@ -12,6 +14,7 @@ use App\Models\User;
 use App\Modules\Accounting\Services\FinanceReports;
 use App\Modules\Inventory\Services\PhysicalSuitStock;
 use App\Modules\Inventory\Services\StockLedger;
+use App\Modules\Sales\Services\SalesWorkspace;
 use Database\Seeders\SalesSetupSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -54,25 +57,43 @@ class PhysicalSuitStockTest extends TestCase
     public function test_conversion_consumes_material_and_preserves_value(): void
     {
         $position = $this->position($this->opening('200', '10'));
+        $item = Item::factory()->finished()->create(['name' => 'Unstitched lawn suit']);
         $d = $this->data();
         $d['source'] = 'made';
-        unset($d['reference'], $d['unit_cost']);
+        $d['item_id'] = $item->id;
+        unset($d['reference'], $d['unit_cost'], $d['product_variant_id'], $d['remarks']);
         $d['materials'] = [['stock_position_id' => $position, 'quantity' => '120']];
         $service = app(PhysicalSuitStock::class);
         $doc = $service->confirm($this->admin->id, $d);
         $this->assertSame('posted', $doc->status);
         $this->assertSame('80.000000', app(StockLedger::class)->onHand($position));
         $this->assertSame(3, StockMovement::count());
-        $this->assertSame($doc->id, $service->confirm($this->admin->id, $d)->id);
-        $this->get(route('physical-stock.index'))->assertOk()->assertSee('1200.0000');
+        $this->assertSame($doc->id, $service->confirm($this->admin->id, $d + ['remarks' => null])->id);
+        $this->assertDatabaseHas('production_reports', ['document_id' => $doc->id, 'report_note' => null]);
+        $variant = $item->variant()->sole();
+        $this->assertNull($variant->design_id);
+        $this->assertNull($variant->color_id);
+        $this->assertNull($variant->configuration_code);
+        $this->assertNull($variant->piece_count);
+        $batch = ManufacturingBatch::whereHas('bom', fn ($query) => $query->where('product_variant_id', $variant->id))->sole();
+        $this->get(route('physical-stock.index'))->assertOk()->assertSee($item->name)->assertSee('1200.0000');
+        $this->get(route('production.boms'))->assertOk()->assertSee($item->name);
+        $this->get(route('production.show', $batch->document_id))->assertOk()->assertSee($item->name);
+        $this->get(route('production.print', $batch->document_id))->assertOk()->assertSee($item->name);
+        $this->get(route('finished-goods.batches'))->assertOk()->assertSee($item->name);
+        $this->get(route('catalog.index', ['master' => 'variants']))->assertOk()->assertDontSee($item->sku);
+        $this->assertSame($item->id, app(SalesWorkspace::class)->items($item->sku)->sole()['id']);
         $this->assertSame('0.0000', app(FinanceReports::class)->integrity($this->date)['inventory_difference']);
     }
 
     public function test_insufficient_material_rolls_back_all_created_records(): void
     {
         $position = $this->position($this->opening('10', '10'));
+        $item = Item::factory()->finished()->create();
         $d = $this->data();
         $d['source'] = 'made';
+        $d['item_id'] = $item->id;
+        unset($d['product_variant_id']);
         $d['materials'] = [['stock_position_id' => $position, 'quantity' => '120']];
         $before = Document::count();
         $recipes = BillOfMaterial::count();
@@ -85,6 +106,69 @@ class PhysicalSuitStockTest extends TestCase
         $this->assertSame($before, Document::count());
         $this->assertSame($recipes, BillOfMaterial::count());
         $this->assertSame(1, StockMovement::count());
+        $this->assertFalse($item->variant()->exists());
+    }
+
+    public function test_rejected_ready_suits_can_be_recorded_without_inspection_notes(): void
+    {
+        $position = $this->position($this->opening('200', '10'));
+        $data = array_replace($this->data(), [
+            'source' => 'made',
+            'quality_status' => 'rejected',
+            'remarks' => '',
+            'materials' => [['stock_position_id' => $position, 'quantity' => '120']],
+        ]);
+
+        $this->post(route('physical-stock.store'), $data)->assertRedirect(route('physical-stock.index'))->assertSessionHasNoErrors();
+        $lot = StockLot::where('lot_number', $data['batch_number'])->sole();
+        $this->assertSame('rejected', $lot->quality_status);
+        $this->assertDatabaseHas('production_reports', [
+            'document_id' => $lot->origin_document_id,
+            'report_note' => 'Ready Suit stock entered with rejected quality.',
+        ]);
+    }
+
+    public function test_popup_saves_finished_textile_item_then_opening_posts_against_that_item(): void
+    {
+        $category = $this->variant->item->category;
+        $payload = ['sku' => 'SUIT-POPUP', 'name' => 'Lawn suit', 'category_id' => $category->id];
+        $this->get(route('physical-stock.create'))->assertOk()
+            ->assertSee('Add textile item')->assertSee('Source / inspection notes (optional)')
+            ->assertSee('name="item_id"', false)->assertDontSee('name="product_variant_id"', false);
+        $response = $this->postJson(route('physical-stock.items.store'), $payload + ['item_type' => 'service'])
+            ->assertCreated()->assertJsonPath('label', 'SUIT-POPUP / Lawn suit / '.$category->name);
+        $item = Item::findOrFail($response->json('id'));
+        $this->assertSame('finished', $item->item_type);
+        $this->assertSame('SUIT', $item->baseUnit->code);
+        $this->assertFalse($item->variant()->exists());
+        $this->assertSame(0, StockMovement::count());
+        $this->postJson(route('physical-stock.items.store'), $payload)->assertUnprocessable()->assertJsonValidationErrors('sku');
+        $this->get(route('physical-stock.create', ['item' => $item->id]))->assertOk()->assertSee('value="'.$item->id.'" selected', false);
+
+        $data = $this->data();
+        unset($data['product_variant_id'], $data['remarks']);
+        $this->post(route('physical-stock.store'), $data + ['item_id' => $this->item->id])->assertSessionHasErrors('item_id');
+        $this->post(route('physical-stock.store'), $data + ['item_id' => $item->id, 'remarks' => ''])
+            ->assertRedirect(route('physical-stock.index'))->assertSessionHasNoErrors();
+        $lot = StockLot::where('lot_number', $data['batch_number'])->sole();
+        $this->assertSame($item->id, $lot->item_id);
+        $this->assertDatabaseHas('inventory_adjustments', [
+            'document_id' => $lot->origin_document_id,
+            'explanation' => 'Opening schedule reference: '.$data['reference'],
+        ]);
+        $this->assertSame($item->id, app(SalesWorkspace::class)->items($item->sku)->sole()['id']);
+    }
+
+    public function test_inventory_operator_without_catalog_access_can_select_but_cannot_create_items(): void
+    {
+        $operator = User::factory()->create();
+        $role = AccessRole::create(['code' => 'suit-stock-operator', 'name' => 'Suit stock operator', 'is_active' => true]);
+        $role->permissions()->attach(Permission::whereIn('code', ['inventory.view', 'inventory.manage'])->pluck('id'));
+        $operator->accessRoles()->attach($role->id, ['assigned_by' => $this->admin->id]);
+
+        $this->actingAs($operator)->get(route('physical-stock.create'))->assertOk()->assertSee($this->variant->item->sku)
+            ->assertDontSee('Add textile item');
+        $this->postJson(route('physical-stock.items.store'), [])->assertForbidden();
     }
 
     public function test_wholesale_cannot_create_physical_stock(): void

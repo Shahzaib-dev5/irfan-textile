@@ -1,5 +1,10 @@
 # Phase 5 textile master data
 
+Since 2026-12-16, an active stocked Finished Product measured in SUIT can be
+selected directly in [Add ready suits](PHYSICAL_SUIT_STOCK.md). Stock confirmation
+creates an internal variant link when needed. Formal design and color
+configuration remains available through Catalog before the first confirmation.
+
 ## Fabric conversion and actual receipt rates (2026-11-18)
 
 Fabric Out supports atomic warehouse M-to-PCS cutting and optional pending rates.
@@ -109,7 +114,7 @@ default 1. No `deleted_at` or quantity column is added.
 | fabric_specifications | item_id BIGINT UNSIGNED PK/FK; width_mm, gsm DECIMAL(12,3) NULL; composition VARCHAR(200) NOT NULL; weave VARCHAR(100) NULL | No surrogate id or is_active; timestamps; width/GSM CHECK NULL or positive. Fabric-kind/one-spec invariant enforced transactionally. |
 | designs | code VARCHAR(50) NOT NULL; name VARCHAR(150) NOT NULL; season VARCHAR(60) NULL; description TEXT NULL | PK id; UQ code; indexes (season,is_active), name. |
 | colors | code VARCHAR(40) NOT NULL; name VARCHAR(100) NOT NULL; hex_code CHAR(7) NULL | PK id; UQ code; name index; hex format validated by Form Request and service. Shade batches remain future lot attributes. |
-| product_variants | item_id, design_id, color_id BIGINT UNSIGNED NOT NULL; configuration_code VARCHAR(40) NOT NULL; piece_count TINYINT UNSIGNED NOT NULL; description VARCHAR(500) NULL | PK id; UQ item_id and (design_id,color_id,configuration_code); FKs item/design/color; color index; positive piece count CHECK; finished whole-suit identity validated in service. |
+| product_variants | item_id BIGINT UNSIGNED NOT NULL; design_id, color_id BIGINT UNSIGNED NULL; configuration_code VARCHAR(40) NULL; piece_count TINYINT UNSIGNED NULL; description VARCHAR(500) NULL | PK id; UQ item_id and (design_id,color_id,configuration_code); FKs item/design/color; color index; positive piece count CHECK when provided; Catalog configurations still require all four fields. |
 
 ## Measurements and conversion integrity
 

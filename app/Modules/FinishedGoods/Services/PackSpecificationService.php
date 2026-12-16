@@ -39,8 +39,8 @@ class PackSpecificationService
                     G::fail('Packing needs active physical components and cannot consume itself.');
                 }
                 if ($l['component_kind'] === 'saleable_content') {
-                    if ($component->item_type !== 'finished' || $component->baseUnit->code !== 'SUIT' || ! $component->variant?->is_active || ! $component->variant->design->is_active || ! $component->variant->color->is_active) {
-                        G::fail('Saleable content must be a configured active SUIT variant. Nested packs are not supported.');
+                    if ($component->item_type !== 'finished' || $component->baseUnit->code !== 'SUIT' || ! $component->variant?->isAvailableForManufacturing()) {
+                        G::fail('Saleable content must have an active SUIT variant link. Add ready suits creates this link on stock confirmation.');
                     }
                     $contents[$component->id] = self::precision($component, $l['quantity_per_pack']);
                 } elseif ($component->item_type !== 'packaging') {

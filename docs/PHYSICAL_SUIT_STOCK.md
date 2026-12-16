@@ -1,5 +1,31 @@
 # Physical suit stock follow-up — 2026-10-28
 
+## Select a finished textile item directly — 2026-12-16
+
+In **Add ready suits**, select an active stock-managed **Finished Product** with
+the **SUIT** unit. The picker shows its SKU, name and category from Textile Items.
+For a missing SKU, **Add textile item** opens a popup for item code, name and
+category. Saving creates a Finished Product in whole suits, selects it and
+preserves the ready-suit form in progress. It requires Catalog management
+permission as well as access to the Ready Suit entry screen. The category and
+the SUIT unit must already be active. Saving the item creates no stock.
+
+Confirming stock uses the existing opening or production process. On the first
+confirmation for an unconfigured item, the posting transaction creates the
+internal product variant link required by Production and Wholesale. Design,
+color, configuration code and piece count are optional for this internal link.
+Existing configured variants retain their details and eligibility checks. Use the
+Catalog variant workflow before the first confirmation if the SKU needs a
+formal design and color configuration.
+
+The existing entry screen is GET `/physical-stock/create` and the item popup
+saves through POST `/physical-stock/items`. Confirmation remains POST
+`/physical-stock`. Apply the [migration](../database/migrations/2026_12_16_000001_allow_item_only_product_variants.php)
+or the equivalent [standalone MySQL SQL](../database/sql/2026_12_16_allow_item_only_product_variants.sql)
+before rolling out the application changes. The migration relaxes nullability on
+four columns of `product_variants` and retains existing keys and posted data.
+See [deployment](DEPLOYMENT.md#ready-suit-textile-item-selection-2026-12-16).
+
 ## Sidebar navigation follow-up — 2026-10-31
 
 Physical Suit Stock now has a collapsible sidebar menu using the same navigation
@@ -27,7 +53,7 @@ Wholesale client history. Tax, payroll and statutory filing remain outside scope
 Processing → Processed fabric inventory → Physical Suit Stock → Add ready suits
 → Wholesale order/dispatch/invoice → Finance receipt and settlement.
 
-Physical Suit Stock lists article/SKU, name, design, color, suit configuration,
+Physical Suit Stock lists article/SKU, name, category, optional design, color and suit configuration,
 batch/lot, Vol reference, warehouse/location, quality, on-hand, reserved,
 available and carrying value. Article definitions still belong to Catalog.
 Vol reference uses the existing lot external reference; it is not a new master.
@@ -37,7 +63,7 @@ Source-history links reuse existing layer traceability and processing job histor
 Stock entry has two evidenced sources:
 
 * Existing suits at system opening: actual whole suits, supported positive cost
-  per suit, signed schedule reference and notes. Existing Inventory opening
+  per suit and a signed schedule reference. Existing Inventory opening
   posting adds stock and credits opening equity. Never use this for goods already
   represented in the ERP or as a daily manufacturing shortcut.
 * New suits made from our material: select actual source lots and consumed
@@ -45,6 +71,10 @@ Stock entry has two evidenced sources:
   creates an actual recipe, confirmed batch and completed output report through
   existing Production services. Full-batch quantities avoid per-suit rounding.
   Source FIFO cost (including recorded processing charges) transfers to output.
+
+Source / inspection notes are optional. If left blank, opening stock uses
+the signed schedule reference in its adjustment explanation. A production
+receipt marked Rejected records the selected status in its report note.
 
 No manual editable balance or cost-free daily stock creation is introduced.
 Complex WIP, separately measured wastage, recoverable scrap, added conversion

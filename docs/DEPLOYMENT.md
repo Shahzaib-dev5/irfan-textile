@@ -166,6 +166,21 @@ must already exist. Verify as an authorized opening user and as Wholesale; use
 the isolated test database for posting checks. See
 [PARTY_OPENING_BALANCES.md](PARTY_OPENING_BALANCES.md).
 
+## Ready Suit textile item selection (2026-12-16)
+
+Before deploying the PHP and Blade changes, run the Laravel migration
+`2026_12_16_000001_allow_item_only_product_variants` or execute
+[the standalone MySQL script](../database/sql/2026_12_16_allow_item_only_product_variants.sql)
+against the ERP schema. The SQL registers the migration and verifies the four
+nullable variant columns and the table definition. Existing keys and rows are
+retained. No seeder or stock adjustment is needed. Rebuild frontend assets and
+refresh route and view caches if used.
+
+The local ERP database ran the standalone script in batch 28. Both variant rows
+retained their fingerprint. Counts matched before and after for documents (111),
+stock movements (25) and journal lines (134). The local engine is MariaDB
+10.4.32.
+
 ## Physical Suit Stock follow-up (2026-10-28)
 
 The authorized [Physical Suit Stock workflow](PHYSICAL_SUIT_STOCK.md) simplifies ready-suit

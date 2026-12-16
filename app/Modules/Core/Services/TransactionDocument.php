@@ -157,7 +157,15 @@ class TransactionDocument
         $batch = $kind === 'batch' ? $header : $header->batch;
         $module = 'production';
         $company = Company::find(1);
-        $meta = ['Document date' => $document->document_date->format('d M Y'), 'Finished SKU' => $batch->bom->variant->item->sku, 'Design / color' => $batch->bom->variant->design->name.' / '.$batch->bom->variant->color->name, 'Recipe version' => (string) $batch->bom->version_number, 'Planned output' => $batch->planned_output_quantity.' SUIT'];
+        $variant = $batch->bom->variant;
+        $designColor = $variant->designColorLabel();
+        $meta = [
+            'Document date' => $document->document_date->format('d M Y'),
+            'Finished SKU' => $variant->item->sku,
+            ($designColor === null ? 'Product' : 'Design / color') => $designColor ?? $variant->item->name,
+            'Recipe version' => (string) $batch->bom->version_number,
+            'Planned output' => $batch->planned_output_quantity.' SUIT',
+        ];
         $rows = [];
         $total = null;
         if ($kind === 'batch') {

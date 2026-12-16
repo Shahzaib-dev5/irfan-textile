@@ -46,7 +46,10 @@ class SalesWorkspaceTest extends TestCase
         $this->fixture('order', $this->get(route('sales.create', ['kind' => 'order', 'customer' => $this->customer->id]))->assertOk()->assertSee('Search items'));
         $order = $this->salesOrder('40');
         $this->fixture('show', $this->get(route('sales.show', $order))->assertOk()->assertSee('Reserve actual stock'));
-        $this->fixture('dispatch', $this->get(route('sales.create', ['kind' => 'dispatch', 'customer' => $this->customer->id]))->assertOk()->assertSee('Choose actual stock lot'));
+        $this->fixture('dispatch', $this->get(route('sales.create', ['kind' => 'dispatch', 'customer' => $this->customer->id]))->assertOk()
+            ->assertSee('Choose actual stock lot')->assertDontSee('Search by lot number, SKU or warehouse code'));
+        $this->fixture('direct-dispatch', $this->get(route('sales.create', ['kind' => 'dispatch', 'customer' => $this->customer->id, 'direct' => 1]))->assertOk()
+            ->assertSee('Search by SKU or item name')->assertSee('Search by lot number, SKU or warehouse code'));
         $data = $this->dispatchData($order);
         $data['intent'] = 'confirm';
         $this->post(route('sales.store'), $data)->assertRedirect()->assertSessionHasNoErrors();

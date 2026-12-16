@@ -1,3 +1,12 @@
+## Ready Suit textile item selection (2026-12-16)
+
+Add ready suits selects a Finished Product in whole SUIT directly from Textile
+Items. The screen can create and select a missing SKU through a Catalog-authorized
+popup. On stock confirmation, Production and Wholesale reuse the existing product
+variant link or get one automatically for the item. See the
+[operator guide](PHYSICAL_SUIT_STOCK.md#select-a-finished-textile-item-directly--2026-12-16)
+and [deployment instructions](DEPLOYMENT.md#ready-suit-textile-item-selection-2026-12-16).
+
 ## Direct bill confirmation (2026-12-14)
 
 Confirming a new Direct Supplier Bill or Direct Vendor Bill opens its Finance

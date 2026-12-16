@@ -65,9 +65,10 @@ class SalesService
             'due_on' => 'nullable|date_format:Y-m-d|after_or_equal:document_date', 'reason' => 'required_if:kind,return,credit|nullable|string|min:5|max:500',
             'sales_invoice_id' => 'required_if:kind,credit|nullable|integer|exists:sales_invoices,document_id', 'credit_kind' => 'required_if:kind,credit|nullable|in:physical_return,price_adjustment',
             'lines' => 'required|array|min:1|max:100', 'lines.*' => 'required|array',
-            'lines.*.item_id' => 'required_if:kind,order|required_if:direct_dispatch,1|nullable|integer|exists:items,id', 'lines.*.unit_id' => 'nullable|integer|exists:units,id', 'lines.*.quantity' => 'required_if:kind,order|nullable|decimal:0,6|gt:0',
-            'lines.*.unit_price' => 'required_if:kind,order|required_if:direct_dispatch,1|nullable|decimal:0,8|gte:0', 'lines.*.discount_amount' => 'nullable|decimal:0,4|gte:0', 'lines.*.description' => 'nullable|string|max:255',
-            'lines.*.sales_order_line_id' => 'required_if:kind,dispatch|exclude_if:direct_dispatch,1|nullable|integer|exists:sales_order_lines,id', 'lines.*.stock_position_id' => 'required_if:kind,dispatch|nullable|integer|exists:stock_positions,id',
+            'lines.*.item_id' => 'required_if:kind,order|required_if:direct_dispatch,1,true|nullable|integer|exists:items,id', 'lines.*.unit_id' => 'nullable|integer|exists:units,id', 'lines.*.quantity' => 'required_if:kind,order|nullable|decimal:0,6|gt:0',
+            'lines.*.unit_price' => 'required_if:kind,order|required_if:direct_dispatch,1,true|nullable|decimal:0,8|gte:0', 'lines.*.discount_amount' => 'nullable|decimal:0,4|gte:0', 'lines.*.description' => 'nullable|string|max:255',
+            // Exclude the order link before checking the requirements for an order-based dispatch.
+            'lines.*.sales_order_line_id' => 'exclude_if:direct_dispatch,1,true|required_if:kind,dispatch|nullable|integer|exists:sales_order_lines,id', 'lines.*.stock_position_id' => 'required_if:kind,dispatch|nullable|integer|exists:stock_positions,id',
             'lines.*.base_quantity' => 'required_if:kind,dispatch,invoice,return|nullable|decimal:0,6|gt:0', 'lines.*.sales_dispatch_line_id' => 'required_if:kind,invoice,return|nullable|integer|exists:sales_dispatch_lines,id',
             'lines.*.warehouse_location_id' => 'required_if:kind,return|nullable|integer|exists:warehouse_locations,id', 'lines.*.lot_number' => 'required_if:kind,return|nullable|string|max:50',
             'lines.*.condition_code' => 'nullable|in:saleable,quarantine,damaged', 'lines.*.sales_invoice_dispatch_match_id' => 'required_if:kind,credit|nullable|integer|exists:sales_invoice_dispatch_matches,id',

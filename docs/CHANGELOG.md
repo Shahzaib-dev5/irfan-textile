@@ -355,6 +355,16 @@ The earlier dummy reset has a private recovery backup. Current behavior is in
 - Retained original Advanced forms and existing posting/permission safeguards.
 - No schema changes. See [FINANCE_GUIDED_UX.md](FINANCE_GUIDED_UX.md).
 
+## Ready Suit textile item selection (2026-12-16)
+
+- Select a Finished Product Textile Item by SKU, name and category when adding
+  ready suits. Create missing items through the permission-controlled popup.
+- Stock confirmation creates the variant link automatically when needed.
+  Production and Wholesale continue to use the same SKU and stock records.
+- The migration makes design, color, configuration and piece count optional for
+  the internal link. See the [Ready Suit guide](PHYSICAL_SUIT_STOCK.md) and
+  [deployment instructions](DEPLOYMENT.md#ready-suit-textile-item-selection-2026-12-16).
+
 ## Physical Suit Stock follow-up (2026-10-28)
 
 The authorized [Physical Suit Stock workflow](PHYSICAL_SUIT_STOCK.md) simplifies ready-suit

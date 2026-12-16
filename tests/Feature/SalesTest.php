@@ -68,6 +68,34 @@ class SalesTest extends TestCase
         $this->invalid(fn () => $this->sales->confirm($this->admin->id, $this->invoiceData($dispatch, '1')), 'exceeds');
     }
 
+    public function test_direct_dispatch_confirms_without_an_order_line(): void
+    {
+        $data = $this->salesData('dispatch', [[
+            'item_id' => (string) $this->variant->item_id,
+            'stock_position_id' => (string) $this->sellPosition,
+            'base_quantity' => '10',
+            'unit_price' => '100',
+        ]]) + ['intent' => 'confirm'];
+        $url = route('sales.store');
+
+        $this->postJson($url, $data + ['direct_dispatch' => false])
+            ->assertUnprocessable()->assertJsonValidationErrors('lines.0.sales_order_line_id');
+
+        $missingPrice = $data + ['direct_dispatch' => true];
+        unset($missingPrice['lines'][0]['unit_price']);
+        $this->postJson($url, $missingPrice)->assertUnprocessable()
+            ->assertJsonValidationErrors('lines.0.unit_price')->assertJsonMissingValidationErrors('lines.0.sales_order_line_id');
+
+        $this->post($url, $data + ['direct_dispatch' => '1'])->assertRedirect()->assertSessionHasNoErrors();
+        $dispatch = SalesDispatch::whereHas('document', fn ($query) => $query->where('idempotency_key', $data['idempotency_key']))->sole();
+        $line = $dispatch->lines()->sole();
+        $this->assertSame('posted', $dispatch->document->status);
+        $this->assertNull($line->sales_order_line_id);
+        $this->assertSame($this->variant->item_id, $line->direct_item_id);
+        $this->assertSame('1000.0000', $line->net_revenue_amount);
+        $this->assertSame('90.000000', app(StockLedger::class)->onHand($this->sellPosition));
+    }
+
     public function test_reservations_protect_other_orders_and_partial_fulfillment_releases_only_own_stock(): void
     {
         $a = $this->salesOrder('80');

@@ -217,11 +217,14 @@ class CatalogService
                         $this->fail($field, 'This item measurement/classification is referenced. Create a new SKU for a different stock identity.');
                     }
                 }
-                if (! $data['is_active'] && $record->variant()->where('is_active', true)->exists()) {
+                if (! $data['is_active'] && $record->variant()->whereNotNull('design_id')->where('is_active', true)->exists()) {
                     $this->fail('is_active', 'Deactivate the finished variant first.');
                 }
             }
         } elseif ($master === 'variants') {
+            if ($record->exists && $record->design_id === null) {
+                $this->fail('item_id', 'Manage this finished suit through its textile item.');
+            }
             if ($record->exists && Schema::hasTable('bills_of_materials') && (BillOfMaterial::where('product_variant_id', $record->id)->where('state', 'published')->exists() || self::hasPublishedPackReference($record->item) || (Schema::hasTable('sales_order_lines') && DB::table('sales_order_lines')->where('item_id', $record->item_id)->exists()))) {
                 foreach (['item_id', 'design_id', 'color_id', 'configuration_code', 'piece_count'] as $identity) {
                     if (($data[$identity] ?? null) != $record->$identity) {

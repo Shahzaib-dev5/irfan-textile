@@ -67,6 +67,11 @@ See [Finance guided UX](docs/FINANCE_GUIDED_UX.md) and [testing](docs/TESTING.md
 
 ## Physical Suit Stock follow-up (2026-10-28)
 
+In **Add ready suits**, select a Finished Product Textile Item by SKU, name and
+category, or use **Add textile item** to create and select it in place. The
+[Ready Suit guide](docs/PHYSICAL_SUIT_STOCK.md) covers the 2026-12-16 migration
+and stock confirmation.
+
 The authorized [Physical Suit Stock workflow](docs/PHYSICAL_SUIT_STOCK.md) simplifies ready-suit
 entry, adds processed-fabric inventory and dated customer deliveries/debit-credit
 history. Existing stock/FIFO/journals remain authoritative; no migration or duplicate

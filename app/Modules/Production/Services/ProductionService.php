@@ -96,8 +96,8 @@ class ProductionService
     {
         $bom = BillOfMaterial::with('lines.item.baseUnit', 'variant.item.baseUnit', 'variant.design', 'variant.color')->lockForUpdate()->findOrFail($d['bill_of_material_id']);
         $variant = $bom->variant;
-        if ($bom->state !== 'published' || ! $bom->is_active || $bom->lines->isEmpty() || ! $variant->is_active || ! $variant->item->is_active || ! $variant->design->is_active || ! $variant->color->is_active) {
-            Guard::fail('Choose an active published BOM and finished variant.');
+        if ($bom->state !== 'published' || ! $bom->is_active || $bom->lines->isEmpty() || ! $variant->isAvailableForManufacturing() || ! $variant->item->is_active) {
+            Guard::fail('Choose an active published BOM and finished suit.');
         }
         $qty = D::input($d['planned_output_quantity']);
         $this->precision($variant->item, $qty);
@@ -367,7 +367,7 @@ class ProductionService
             }
             $h = $this->header($doc);
             if ($kind === 'batch') {
-                if ($h->bom->state !== 'published' || ! $h->bom->is_active || ! $h->bom->variant->is_active || ! $h->bom->variant->item->is_active || ! $h->bom->variant->design->is_active || ! $h->bom->variant->color->is_active) {
+                if ($h->bom->state !== 'published' || ! $h->bom->is_active || ! $h->bom->variant->isAvailableForManufacturing() || ! $h->bom->variant->item->is_active) {
                     Guard::fail('The batch BOM or design/color is no longer active.');
                 }
             } else {

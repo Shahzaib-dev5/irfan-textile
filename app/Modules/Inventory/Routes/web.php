@@ -9,6 +9,7 @@ Route::middleware(['auth', 'active.user', 'permission:inventory.view'])->prefix(
     Route::get('/', [$controller, 'index'])->name('index');
     Route::get('/processed-fabric', [$controller, 'index'])->name('fabric');
     Route::get('/create', [$controller, 'create'])->middleware('permission:inventory.manage')->name('create');
+    Route::post('/items', [$controller, 'storeItem'])->middleware(['permission:inventory.manage', 'permission:catalog.masters.manage'])->name('items.store');
     Route::post('/', [$controller, 'store'])->middleware('permission:inventory.manage')->name('store');
 });
 

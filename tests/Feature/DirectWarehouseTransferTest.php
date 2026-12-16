@@ -45,9 +45,12 @@ class DirectWarehouseTransferTest extends TestCase
 
     public function test_http_transfer_posts_immediately_and_exact_replay_does_not_move_stock_twice(): void
     {
-        $source = $this->position($this->opening());
+        $source = $this->position($this->opening(lot: 'TRANSFER-LOT-01', overrides: ['external_lot_reference' => 'VOL-TRANSFER-01']));
         $data = $this->payload($source);
-        $this->get(route('inventory.documents.create', ['kind' => 'transfer']))->assertOk()->assertSee('Confirm transfer')->assertDontSee('Save draft for review');
+        $this->get(route('inventory.documents.create', ['kind' => 'transfer']))->assertOk()
+            ->assertSee('Confirm transfer')->assertDontSee('Save draft for review')
+            ->assertSee('Search by SKU, item, lot, roll or warehouse')
+            ->assertSee('#'.$source.' '.$this->item->sku.' / '.$this->item->name.' / TRANSFER-LOT-01 (VOL-TRANSFER-01) / Unrolled / Main Warehouse (M)');
         $this->post(route('inventory.documents.store'), $data)->assertRedirect()->assertSessionHasNoErrors();
         $transfer = Document::where('idempotency_key', $data['idempotency_key'])->firstOrFail();
         $this->assertSame('posted', $transfer->status);
@@ -100,6 +103,6 @@ class DirectWarehouseTransferTest extends TestCase
         $data['lock_version'] = $draft->lock_version;
         $this->put(route('inventory.documents.update', $draft), $data)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('posted', $draft->fresh()->status);
-        $this->assertSame('80.000000',StockBalance::findOrFail($source)->on_hand_quantity);
+        $this->assertSame('80.000000', StockBalance::findOrFail($source)->on_hand_quantity);
     }
 }

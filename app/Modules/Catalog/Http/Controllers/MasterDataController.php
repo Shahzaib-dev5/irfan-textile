@@ -42,6 +42,9 @@ class MasterDataController extends Controller
         $this->authorize('viewAny', $model);
         $filters = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'status' => ['nullable', Rule::in(['active', 'inactive'])], 'item_type' => ['nullable', Rule::in(array_keys(Item::TYPES))], 'category_id' => ['nullable', 'integer', 'exists:item_categories,id'], 'season' => ['nullable', 'string', 'max:60']]);
         $query = $model::query()->with($this->relations($master));
+        if ($master === 'variants') {
+            $query->whereNotNull('design_id');
+        }
         if (filled($filters['q'] ?? null)) {
             $term = '%'.$filters['q'].'%';
             $query->where(function ($q) use ($master, $term): void {
@@ -99,7 +102,7 @@ class MasterDataController extends Controller
     public function show(string $master, int $record): View
     {
         $model = CatalogRegistry::model($master);
-        $record = $model::query()->findOrFail($record);
+        $record = $model::query()->when($master === 'variants', fn ($q) => $q->whereNotNull('design_id'))->findOrFail($record);
         $this->authorize('view', $record);
 
         return $this->form($master, $record, true);
@@ -108,7 +111,7 @@ class MasterDataController extends Controller
     public function edit(string $master, int $record): View
     {
         $model = CatalogRegistry::model($master);
-        $record = $model::query()->findOrFail($record);
+        $record = $model::query()->when($master === 'variants', fn ($q) => $q->whereNotNull('design_id'))->findOrFail($record);
         $this->authorize('update', $record);
 
         return $this->form($master, $record, false);

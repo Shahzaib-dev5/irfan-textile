@@ -33,8 +33,8 @@ class BomService
             Guard::actor($actor, 'production.manage');
             $d = validator($input, ['product_variant_id' => 'required|integer|exists:product_variants,id', 'output_quantity' => 'required|numeric|gt:0', 'lines' => 'required|array|min:1|max:100', 'lines.*.component_item_id' => 'required|integer|exists:items,id', 'lines.*.component_name' => 'required|string|max:100', 'lines.*.net_quantity' => 'required|numeric|gt:0', 'lines.*.planned_wastage_fraction' => 'required|numeric|min:0|lt:1'])->validate();
             $variant = ProductVariant::with('item.baseUnit', 'design', 'color')->findOrFail($d['product_variant_id']);
-            if (! $variant->is_active || ! $variant->design->is_active || ! $variant->color->is_active || ! $variant->item->is_active || ! $variant->item->is_stocked || $variant->item->baseUnit->code !== 'SUIT') {
-                Guard::fail('Choose an active finished suit variant, design and color.');
+            if (! $variant->isAvailableForManufacturing() || ! $variant->item->is_active || ! $variant->item->is_stocked || $variant->item->baseUnit->code !== 'SUIT') {
+                Guard::fail('Choose an active finished suit.');
             }
             $yield = D::input($d['output_quantity']);
             if (bccomp($yield, bcadd($yield, '0', 0), 6)) {

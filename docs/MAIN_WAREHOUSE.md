@@ -17,6 +17,8 @@ schema migration, data reset or backup restoration is part of this correction.
   returns select warehouse names only. A sole eligible warehouse is preselected;
   multiple eligible warehouses are offered without their internal location names.
 - Warehouse transfers are available again through Inventory / Physical Suit Stock.
+  Each line can search source stock by position ID, SKU, item name, lot, lot
+  reference, roll or warehouse.
   **Confirm transfer** saves and posts in one atomic action; no separate draft/review
   step is required. Both inventory manage and post permissions are required. The
   existing stock/FIFO services remain authoritative, with the creation key reused
@@ -39,6 +41,10 @@ Tests cover multiple warehouse creation, duplicate-code rejection, location API
 rejection, one automatic storage record per warehouse, stock receipt and transfers,
 deactivation with stock, held returns and multi-line browser selection. Current
 results are in TESTING.md; prior single-warehouse results are historical only.
+
+Transfer source search passed the warehouse and permission feature checks
+(11 tests, 140 assertions). A headless Edge smoke check verified independent
+search and selection on two lines, including keyboard and mouse selection.
 
 Suggested commit: `feat(warehouses): support multiple warehouses without location setup`.
 

@@ -2,6 +2,10 @@
 
 ## Physical Suit Stock follow-up (2026-10-28)
 
+Since 2026-12-16, **Add ready suits** selects an existing Finished Product
+Textile Item in SUIT. The first confirmation supplies the Production variant
+link automatically when the item has no formal design/color configuration.
+
 The authorized [Physical Suit Stock workflow](PHYSICAL_SUIT_STOCK.md) simplifies ready-suit
 entry, adds processed-fabric inventory and dated customer deliveries/debit-credit
 history. Existing stock/FIFO/journals remain authoritative; no migration or duplicate
@@ -45,8 +49,9 @@ relational integration. Existing rows remain NULL; no prior posting/history is
 rewritten. Additive migration only; no reset or seed against the application DB.
 No new plan/order identity: manufacturing_batches is the production order/plan.
 
-A confirmed batch freezes its BOM/material requirements, variant/design/color and
-schedule via the published immutable BOM/variant identity. Reports consume actual
+A confirmed batch freezes its BOM/material requirements, finished SKU and
+schedule via the published immutable BOM and variant link. The link includes
+design and color when configured. Reports consume actual
 stock and receive finished/intermediate/by-product lots atomically. Material sent
 to contractors remains company-owned through existing Processing jobs/custody.
 No generic money-only WIP account or editable stock/cost total is introduced.

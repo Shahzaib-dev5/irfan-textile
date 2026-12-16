@@ -53,6 +53,10 @@ posted dispatch next; invoice matching reclassifies unbilled AR to customer AR.
 An authorized Finance user then records and allocates the customer receipt.
 These remain separate source documents and do not duplicate revenue or stock.
 
+Each Direct Dispatch line has search fields for the finished item and source
+lot. Choose an item first to search its available lots. When a warehouse is
+selected, both searches use that warehouse's stock.
+
 The follow-up adds migration
 `database/migrations/2026_11_06_000001_add_direct_wholesale_dispatch.php`:
 nullable order-line links on dispatch/invoice lines and direct dispatch item,

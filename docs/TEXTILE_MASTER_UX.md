@@ -50,10 +50,10 @@ filter behavior, table data, permission or schema changed.
 
 ## Finished product measurement in Phase 10
 
-Choose Finished product, then SUIT for an individual design/color variant or PACK
+Choose Finished product, then SUIT for a ready-suit Textile Item or PACK
 for a distinct packed assortment. The default stays SUIT. PACK needs its own SKU
-and Finished Goods packing specification; it is not a conversion of raw meters
-or a substitute for a SUIT variant. Existing measurement/reference locks remain.
+and Finished Goods packing specification. The
+[Add ready suits screen](PHYSICAL_SUIT_STOCK.md) accepts SUIT items directly.
 
 Date: 2026-10-22 (Asia/Karachi). User-authorized interface follow-up to the existing
 Catalog module, alongside the Processing and Purchasing guided screens. No new
@@ -129,7 +129,7 @@ roll splitting.
 | Processed fabric | M or whole PCS; stocked | Processed length or embroidered pieces; composition required; rolls only for M |
 | Material / consumable | Choose actual physical unit; stocked | Thread, lace and other supplies |
 | Packaging material | Choose actual physical unit; stocked | Bags and boxes, often PCS |
-| Finished product | SUIT; stocked | Complete suit definition; configure variant separately |
+| Finished product | SUIT; stocked | Complete suit definition for Add ready suits |
 | Scrap | Choose actual physical unit; stocked | Saleable/reusable offcuts, for example KG |
 | Nonstock service | SVC; nonstock; no rolls | Service definition; no physical stock |
 
