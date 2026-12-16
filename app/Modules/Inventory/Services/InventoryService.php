@@ -106,9 +106,9 @@ class InventoryService
         });
     }
 
-    public function save(int $actor, array $input, ?int $documentId = null): Document
+    public function save(int $actor, array $input, ?int $documentId = null, bool $requireOpeningReference = true): Document
     {
-        return $this->transaction($actor, 'inventory.manage', function () use ($actor, $input, $documentId) {
+        return $this->transaction($actor, 'inventory.manage', function () use ($actor, $input, $documentId, $requireOpeningReference) {
             $data = validator($input, [
                 'kind' => 'required|in:adjustment,transfer', 'document_date' => 'required|date_format:Y-m-d', 'idempotency_key' => 'required|uuid',
                 'external_reference' => 'nullable|string|max:100', 'lock_version' => 'sometimes|integer|min:0',
@@ -150,7 +150,7 @@ class InventoryService
             }
             $document->save();
             if ($data['kind'] === 'adjustment') {
-                $this->prepareAdjustment($document, $data);
+                $this->prepareAdjustment($document, $data, $requireOpeningReference);
             } else {
                 $this->prepareTransfer($document, $data);
             }
@@ -164,10 +164,10 @@ class InventoryService
         });
     }
 
-    private function prepareAdjustment(Document $doc, array $data): void
+    private function prepareAdjustment(Document $doc, array $data, bool $requireOpeningReference): void
     {
         $reason = $data['adjustment_reason'];
-        if ($reason === 'opening' && blank($data['reference'] ?? null)) {
+        if ($reason === 'opening' && $requireOpeningReference && blank($data['reference'] ?? null)) {
             InventoryGuard::fail('Opening stock requires a source reference and evidence explanation.');
         }
         InventoryAdjustment::updateOrCreate(['document_id' => $doc->id], ['adjustment_reason' => $reason, 'reference' => $data['reference'] ?? null, 'explanation' => $data['explanation']]);

@@ -24,11 +24,12 @@ class PhysicalSuitStock
             InventoryGuard::company();
             InventoryGuard::actor($actor, 'inventory.manage');
             $d = validator($input, self::rules())->validate();
-            $remarks = $d['remarks'] ?? null;
-            if (blank($remarks)) {
-                $remarks = null;
-                unset($d['remarks']);
+            foreach (['remarks', 'batch_number', 'reference', 'unit_cost'] as $field) {
+                if (blank($d[$field] ?? null)) {
+                    unset($d[$field]);
+                }
             }
+            $remarks = $d['remarks'] ?? null;
             InventoryGuard::actor($actor, $d['source'] === 'opening' ? 'inventory.post' : 'production.confirm');
             if ($d['source'] === 'made') {
                 InventoryGuard::actor($actor, 'production.manage');
@@ -48,8 +49,9 @@ class PhysicalSuitStock
             if (! $item) {
                 InventoryGuard::fail('Choose an available finished textile item measured in whole suits.', isset($d['item_id']) ? 'item_id' : 'product_variant_id');
             }
-            if (StockLot::where('lot_number', $d['batch_number'])->exists()) {
-                InventoryGuard::fail('This batch number already exists. Use a new batch or record a count correction.');
+            $batchNumber = $d['batch_number'] ?? 'RS-'.strtoupper($key('lot'));
+            if (StockLot::where('lot_number', $batchNumber)->exists()) {
+                InventoryGuard::fail('This batch number already exists. Use a new batch or record a count correction.', 'batch_number');
             }
             $location = WarehouseLocation::with('warehouse')->findOrFail($d['warehouse_location_id']);
             if (! $location->is_active || ! $location->warehouse->is_active || ! in_array($location->location_type, ['internal', 'quarantine'], true)) {
@@ -63,9 +65,11 @@ class PhysicalSuitStock
             }
             if ($d['source'] === 'opening') {
                 $inventory = app(InventoryService::class);
-                $doc = $inventory->save($actor, ['kind' => 'adjustment', 'document_date' => $d['document_date'], 'idempotency_key' => $key('stock'), 'adjustment_reason' => 'opening', 'reference' => $d['reference'], 'explanation' => $remarks ?? ('Opening schedule reference: '.$d['reference']), 'lines' => [[
-                    'item_id' => $item->id, 'warehouse_location_id' => $d['warehouse_location_id'], 'lot_number' => $d['batch_number'], 'external_lot_reference' => $d['volume_reference'] ?? null, 'quality_status' => $d['quality_status'], 'quantity_delta' => $d['quantity'], 'positive_unit_cost_pkr' => $d['unit_cost'],
-                ]]]);
+                $reference = $d['reference'] ?? null;
+                $explanation = $reference === null ? 'Opening count entered through Ready Suit Stock.' : 'Opening schedule reference: '.$reference;
+                $doc = $inventory->save($actor, ['kind' => 'adjustment', 'document_date' => $d['document_date'], 'idempotency_key' => $key('stock'), 'adjustment_reason' => 'opening', 'reference' => $reference, 'explanation' => $remarks ?? $explanation, 'lines' => [[
+                    'item_id' => $item->id, 'warehouse_location_id' => $d['warehouse_location_id'], 'lot_number' => $batchNumber, 'external_lot_reference' => $d['volume_reference'] ?? null, 'quality_status' => $d['quality_status'], 'quantity_delta' => $d['quantity'], 'positive_unit_cost_pkr' => $d['unit_cost'] ?? '0',
+                ]]], requireOpeningReference: false);
                 $doc = $inventory->post($actor, $doc->id, $key('post'), $doc->lock_version);
             } else {
                 InventoryGuard::actor($actor, 'production.manage');
@@ -85,7 +89,7 @@ class PhysicalSuitStock
                 }
                 $reportNote = $remarks ?? ($d['quality_status'] === 'rejected' ? 'Ready Suit stock entered with rejected quality.' : null);
                 $doc = $production->confirm($actor, ['kind' => 'report', 'document_date' => $d['document_date'], 'idempotency_key' => $key('stock'), 'manufacturing_batch_document_id' => $batch->id, 'is_final' => true, 'report_note' => $reportNote, 'materials' => $materials, 'outputs' => [[
-                    'item_id' => $item->id, 'warehouse_location_id' => $d['warehouse_location_id'], 'lot_number' => $d['batch_number'], 'quality_status' => $d['quality_status'], 'quantity' => $d['quantity'], 'output_kind' => 'finished', 'cost_allocation_fraction' => '1',
+                    'item_id' => $item->id, 'warehouse_location_id' => $d['warehouse_location_id'], 'lot_number' => $batchNumber, 'quality_status' => $d['quality_status'], 'quantity' => $d['quantity'], 'output_kind' => 'finished', 'cost_allocation_fraction' => '1',
                 ]]]);
                 StockLot::where('origin_document_id', $doc->id)->update(['external_lot_reference' => $d['volume_reference'] ?? null]);
             }
@@ -102,10 +106,10 @@ class PhysicalSuitStock
             'item_id' => 'required_without:product_variant_id|prohibits:product_variant_id|integer|exists:items,id',
             'product_variant_id' => 'required_without:item_id|integer|exists:product_variants,id',
             'quantity' => 'required|integer|min:1|max:999999999',
-            'warehouse_location_id' => 'required|integer|exists:warehouse_locations,id', 'batch_number' => 'required|string|max:50',
+            'warehouse_location_id' => 'required|integer|exists:warehouse_locations,id', 'batch_number' => 'nullable|string|max:50',
             'volume_reference' => 'nullable|string|max:100', 'quality_status' => 'required|in:pending,released,held,rejected',
-            'remarks' => 'nullable|string|min:5|max:1000', 'reference' => 'required_if:source,opening|nullable|string|max:120',
-            'unit_cost' => 'required_if:source,opening|nullable|numeric|gt:0',
+            'remarks' => 'nullable|string|min:5|max:1000', 'reference' => 'nullable|string|max:120',
+            'unit_cost' => 'nullable|decimal:0,8|min:0',
             'materials' => 'required_if:source,made|array|max:100', 'materials.*.stock_position_id' => 'required|integer|distinct|exists:stock_positions,id',
             'materials.*.quantity' => 'required|numeric|gt:0',
         ];

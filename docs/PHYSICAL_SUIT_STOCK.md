@@ -57,24 +57,28 @@ Physical Suit Stock lists article/SKU, name, category, optional design, color an
 batch/lot, Vol reference, warehouse/location, quality, on-hand, reserved,
 available and carrying value. Article definitions still belong to Catalog.
 Vol reference uses the existing lot external reference; it is not a new master.
-Batch number is a unique stock lot; warehouse transfers preserve that identity.
+Batch number is a unique stock lot. Add Ready Suits generates one when the
+field is blank. Warehouse transfers preserve that identity.
 Source-history links reuse existing layer traceability and processing job history.
 
-Stock entry has two evidenced sources:
+Stock entry has two sources:
 
-* Existing suits at system opening: actual whole suits, supported positive cost
-  per suit and a signed schedule reference. Existing Inventory opening
-  posting adds stock and credits opening equity. Never use this for goods already
-  represented in the ERP or as a daily manufacturing shortcut.
+* Existing suits at system opening: enter the actual whole suit count. The
+  opening schedule reference and cost per suit are optional on this screen.
+  A blank cost records zero carrying value and no journal. A cost entered
+  generates an opening equity posting for any nonzero stock value. Enter only
+  goods already held when opening the system.
 * New suits made from our material: select actual source lots and consumed
   quantities, finished article, actual suit count and destination. One transaction
   creates an actual recipe, confirmed batch and completed output report through
   existing Production services. Full-batch quantities avoid per-suit rounding.
   Source FIFO cost (including recorded processing charges) transfers to output.
 
-Source / inspection notes are optional. If left blank, opening stock uses
-the signed schedule reference in its adjustment explanation. A production
-receipt marked Rejected records the selected status in its report note.
+Source / inspection notes are optional. Opening stock uses the schedule
+reference in its adjustment explanation when supplied and uses a Ready Suit
+opening count explanation when both fields are blank. A production receipt
+marked Rejected records the selected status in its report note. Search fields
+filter the dropdowns on the form and in the textile item popup.
 
 No manual editable balance or cost-free daily stock creation is introduced.
 Complex WIP, separately measured wastage, recoverable scrap, added conversion

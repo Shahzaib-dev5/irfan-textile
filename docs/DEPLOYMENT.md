@@ -168,6 +168,11 @@ the isolated test database for posting checks. See
 
 ## Ready Suit textile item selection (2026-12-16)
 
+The optional batch, opening reference and opening cost fields and dropdown
+search use the existing schema. Deploy the Inventory services and Blade
+templates together, including the `erp.select-filter` component, and refresh
+cached views.
+
 Before deploying the PHP and Blade changes, run the Laravel migration
 `2026_12_16_000001_allow_item_only_product_variants` or execute
 [the standalone MySQL script](../database/sql/2026_12_16_allow_item_only_product_variants.sql)

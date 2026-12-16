@@ -61,11 +61,12 @@ class PhysicalSuitStockTest extends TestCase
         $d = $this->data();
         $d['source'] = 'made';
         $d['item_id'] = $item->id;
-        unset($d['reference'], $d['unit_cost'], $d['product_variant_id'], $d['remarks']);
+        unset($d['reference'], $d['unit_cost'], $d['product_variant_id'], $d['remarks'], $d['batch_number']);
         $d['materials'] = [['stock_position_id' => $position, 'quantity' => '120']];
         $service = app(PhysicalSuitStock::class);
         $doc = $service->confirm($this->admin->id, $d);
         $this->assertSame('posted', $doc->status);
+        $this->assertStringStartsWith('RS-', StockLot::where('origin_document_id', $doc->id)->sole()->lot_number);
         $this->assertSame('80.000000', app(StockLedger::class)->onHand($position));
         $this->assertSame(3, StockMovement::count());
         $this->assertSame($doc->id, $service->confirm($this->admin->id, $d + ['remarks' => null])->id);
@@ -84,6 +85,23 @@ class PhysicalSuitStockTest extends TestCase
         $this->get(route('catalog.index', ['master' => 'variants']))->assertOk()->assertDontSee($item->sku);
         $this->assertSame($item->id, app(SalesWorkspace::class)->items($item->sku)->sole()['id']);
         $this->assertSame('0.0000', app(FinanceReports::class)->integrity($this->date)['inventory_difference']);
+    }
+
+    public function test_opening_posts_once_with_optional_fields_blank(): void
+    {
+        $data = array_replace($this->data(), ['batch_number' => '', 'reference' => '', 'unit_cost' => '', 'remarks' => '']);
+
+        $this->post(route('physical-stock.store'), $data)->assertRedirect(route('physical-stock.index'))->assertSessionHasNoErrors();
+        unset($data['batch_number'], $data['reference'], $data['unit_cost'], $data['remarks']);
+        $this->post(route('physical-stock.store'), $data)->assertRedirect(route('physical-stock.index'))->assertSessionHasNoErrors();
+
+        $lot = StockLot::sole();
+        $movement = StockMovement::sole();
+        $this->assertStringStartsWith('RS-', $lot->lot_number);
+        $this->assertSame('20.000000', $movement->quantity_delta);
+        $this->assertDatabaseHas('inventory_adjustments', ['document_id' => $lot->origin_document_id, 'reference' => null]);
+        $this->assertDatabaseHas('inventory_adjustment_lines', ['document_id' => $lot->origin_document_id, 'positive_unit_cost_pkr' => '0.00000000']);
+        $this->assertDatabaseMissing('journal_entries', ['document_id' => $lot->origin_document_id]);
     }
 
     public function test_insufficient_material_rolls_back_all_created_records(): void

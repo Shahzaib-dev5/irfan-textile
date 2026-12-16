@@ -558,8 +558,10 @@ Inventory documents use draft -> posted -> reversed, or draft -> cancelled.
 Each posted correction is an explicit compensating document. Only successfully
 posted documents allocate a type/year number. Every request uses a unique
 creation/posting key and version checks; duplicate committed requests return the
-same result. Opening stock needs supporting evidence, a reference, explicit
-quantity/cost and separate posting permission. Seeders never create stock.
+same result. Opening stock needs explicit quantity and separate posting
+permission. General Inventory openings require supporting evidence, a reference
+and explicit cost. Add Ready Suits accepts an optional opening schedule reference
+and records zero carrying value if cost is blank. Seeders never create stock.
 
 The company mutex precedes inventory, Catalog and calendar writes. Quantity
 movements are authoritative; caches are rebuilt from movements/reservations and

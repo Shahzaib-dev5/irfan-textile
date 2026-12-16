@@ -11,6 +11,7 @@
         <label class="block text-sm">Item name
             <input name="name" maxlength="200" required class="mt-1 block w-full rounded-lg border-line">
         </label>
+        <x-erp.select-filter label="categories">
         <label class="block text-sm">Category
             <select name="category_id" required class="mt-1 block w-full rounded-lg border-line">
                 <option value="">Choose category</option>
@@ -19,6 +20,7 @@
                 @endforeach
             </select>
         </label>
+        </x-erp.select-filter>
         @if($categories->isEmpty())
             <p class="text-sm text-slate-600">Create an active item category in Textile settings before adding a finished item.</p>
         @endif
@@ -68,6 +70,7 @@
                 picker.add(new Option(payload.label, payload.id, true, true));
                 picker.options[0].text = 'Choose a finished textile item';
                 form.reset();
+                form.querySelector('input[type="search"]').dispatchEvent(new Event('input'));
                 dialog.close();
                 picker.focus();
             } catch {

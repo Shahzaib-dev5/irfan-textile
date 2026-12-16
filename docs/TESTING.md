@@ -2,6 +2,12 @@
 
 ## Ready Suit textile item selection (2026-12-16)
 
+After making batch number, opening reference and opening cost optional,
+the focused Ready Suit suite passed 12 tests with 120 assertions on PHP 8.4.9.
+It verified generated lot numbers, zero-cost openings and replay without
+duplicate stock. A headless Edge fixture checked dropdown search matching,
+clearing the search and independent filters.
+
 `PhysicalSuitStockTest` passed 10 tests and 100 assertions on PHP 8.4.9 with
 MariaDB 10.4.32. Coverage includes popup authorization and duplicate SKU
 validation, selection by item ID, both posting sources, retry safety, production
