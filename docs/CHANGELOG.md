@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-17 - Multiple ready suit items
+
+- Added **Add line** to ready suit entry so multiple opening or newly made suit
+  items can be confirmed together.
+
 ## 2026-12-15 - Ledger export dates and descriptions
 
 - General ledger and Party statement print previews and PDFs show dates as

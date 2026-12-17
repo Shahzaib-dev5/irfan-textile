@@ -14,6 +14,13 @@ class PhysicalSuitRequest extends FormRequest
 
     public function rules(): array
     {
+        if ($this->has('lines')) {
+            return array_intersect_key(PhysicalSuitStock::rules(), array_flip(['request_key', 'source', 'document_date'])) + [
+                'lines' => 'required|array|list|max:'.PhysicalSuitStock::MAX_LINES,
+                'lines.*' => 'required|array',
+            ];
+        }
+
         return PhysicalSuitStock::rules();
     }
 }

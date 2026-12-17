@@ -1,5 +1,22 @@
 # Physical suit stock follow-up — 2026-10-28
 
+## Enter multiple suit items at once — 2026-12-17
+
+In **Add ready suits**, choose **Existing suits** or **New suits** and set the date
+for the submission. Use **Add line** for each additional item. Each line has its
+own quantity, warehouse, quality, batch and reference fields. Existing suits
+have a cost per suit and opening schedule reference on each line. New suits
+have a separate actual material list per line. A new line starts with the
+previous line's warehouse, which you can change. **New item** selects the
+created article on the line that opened the popup.
+
+One confirmation saves up to 20 lines. Each line creates its usual opening
+adjustment or production records. If any line fails, the entire submission rolls
+back. Retrying the same confirmation does not duplicate stock. A submission
+uses one stock source and date for all lines, with up to 400 material rows total.
+The existing entry and confirmation routes handle the form. No database
+migration is required.
+
 ## Select a finished textile item directly — 2026-12-16
 
 In **Add ready suits**, select an active stock-managed **Finished Product** with

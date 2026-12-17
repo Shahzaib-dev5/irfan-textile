@@ -166,6 +166,12 @@ must already exist. Verify as an authorized opening user and as Wholesale; use
 the isolated test database for posting checks. See
 [PARTY_OPENING_BALANCES.md](PARTY_OPENING_BALANCES.md).
 
+## Multiple ready suit items (2026-12-17)
+
+Deploy the Inventory PHP and Blade changes, rebuild Vite assets and rebuild the
+Blade view cache as part of deployment. This follow-up adds no migration. Verify
+the **Add line** control on the existing `/physical-stock/create` screen.
+
 ## Ready Suit textile item selection (2026-12-16)
 
 The optional batch, opening reference and opening cost fields and dropdown

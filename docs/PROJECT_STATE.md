@@ -1,3 +1,10 @@
+## Multiple ready suit items in one confirmation (2026-12-17)
+
+**Add ready suits** supports adding and removing item lines for both opening
+stock and new production. Lines share the source and date and keep their own
+warehouse, quantity, quality and costs or material usage. They post together
+through the existing stock documents. See the [operator guide](PHYSICAL_SUIT_STOCK.md#enter-multiple-suit-items-at-once--2026-12-17).
+
 ## Ready Suit textile item selection (2026-12-16)
 
 Add ready suits selects a Finished Product in whole SUIT directly from Textile

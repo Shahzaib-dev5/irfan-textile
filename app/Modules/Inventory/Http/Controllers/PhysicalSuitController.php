@@ -42,11 +42,30 @@ class PhysicalSuitController extends Controller
         if ($legacyVariant = $request->old('product_variant_id')) {
             $selectedItem = ProductVariant::whereKey($legacyVariant)->value('item_id');
         }
+        $old = $request->old();
+        $lines = collect($request->old('lines'))
+            ->filter(fn ($line) => is_array($line))->take(PhysicalSuitStock::MAX_LINES)->values();
+        if ($lines->isEmpty()) {
+            $lines->push(array_replace($old, ['item_id' => $selectedItem]));
+        }
+        $labels = $items->mapWithKeys(fn (Item $item) => [$item->id => $item->readySuitLabel()]);
+        $lines = $lines->map(function (array $line) use ($labels) {
+            $fields = Arr::only(array_filter($line, 'is_scalar'), [
+                'item_id', 'quantity', 'warehouse_location_id', 'quality_status', 'batch_number',
+                'volume_reference', 'remarks', 'reference', 'unit_cost',
+            ]);
+            $fields['itemLabel'] = $labels->get($fields['item_id'] ?? '', '');
+            $fields['materials'] = collect($line['materials'] ?? [])->filter(fn ($row) => is_array($row))->take(100)
+                ->map(fn ($row) => Arr::only(array_filter($row, 'is_scalar'), ['stock_position_id', 'quantity']))
+                ->values();
+
+            return $fields;
+        });
         $canCreateItem = $request->user()->can('create', Item::class);
         $categories = $canCreateItem ? ItemCategory::where('is_active', true)->orderBy('name')->get() : collect();
         $materials = WarehouseAccess::atLocation(StockPosition::query())->with('lot.item.baseUnit', 'location.warehouse')->whereHas('lot', fn ($q) => $q->where('quality_status', 'released')->whereHas('item', fn ($q) => $q->where('is_active', true)->where('item_type', '<>', 'finished')))->whereHas('location', fn ($q) => $q->where('location_type', 'internal'))->whereHas('balance', fn ($q) => $q->where('on_hand_quantity', '>', 0))->get();
 
-        return view('module.inventory::physical.create', compact('items', 'selectedItem', 'canCreateItem', 'categories', 'materials'));
+        return view('module.inventory::physical.create', compact('items', 'lines', 'canCreateItem', 'categories', 'materials'));
     }
 
     public function storeItem(Request $request, CatalogService $catalog): JsonResponse
@@ -67,8 +86,13 @@ class PhysicalSuitController extends Controller
 
     public function store(PhysicalSuitRequest $request, PhysicalSuitStock $service)
     {
-        $doc = $service->confirm($request->user()->id, $request->validated());
+        $input = $request->validated();
+        $actor = $request->user()->id;
+        $documents = isset($input['lines']) ? $service->confirmLines($actor, $input) : [$service->confirm($actor, $input)];
+        $message = count($documents) === 1
+            ? 'Physical suit stock confirmed: '.$documents[0]->number.'.'
+            : 'Physical suit stock confirmed for '.count($documents).' lines.';
 
-        return redirect()->route('physical-stock.index')->with('status', 'Physical suit stock confirmed: '.$doc->number.'. Stock and cost history updated.');
+        return redirect()->route('physical-stock.index')->with('status', $message.' Stock and cost history updated.');
     }
 }

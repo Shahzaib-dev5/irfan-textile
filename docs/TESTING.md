@@ -1,5 +1,16 @@
 # Testing and validation
 
+## Multiple ready suit items (2026-12-17)
+
+`PhysicalSuitStockTest` passed 15 tests and 164 assertions on PHP 8.4.9 with the
+isolated test database. It covers costed opening lines, duplicate prevention
+on retry, rollback when a later production line exceeds available stock, and
+retention of form entries after a validation error. A headless Edge smoke test
+used a synthetic form and simulated item creation to verify adding and removing
+lines, independent warehouse choices, line-specific item selection and desktop
+and mobile layouts. Blade compilation, Vite build, Pint, route registration and
+`git diff --check` passed.
+
 ## Ready Suit textile item selection (2026-12-16)
 
 After making batch number, opening reference and opening cost optional,

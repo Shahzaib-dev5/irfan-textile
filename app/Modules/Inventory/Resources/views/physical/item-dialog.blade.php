@@ -37,10 +37,13 @@
         const save = form.querySelector('[type="submit"]');
         const cancel = form.querySelector('[data-cancel-item]');
         const errors = form.querySelector('[data-item-errors]');
-        const picker = document.getElementById('ready-suit-item');
+        let picker;
         let saving = false;
 
-        document.getElementById('open-ready-suit-item').addEventListener('click', () => dialog.showModal());
+        document.addEventListener('ready-suit-item-open', (event) => {
+            picker = event.detail.picker;
+            dialog.showModal();
+        });
         cancel.addEventListener('click', () => dialog.close());
         dialog.addEventListener('cancel', (event) => {
             if (saving) event.preventDefault();
@@ -71,7 +74,7 @@
                 option.dataset.itemId = payload.id;
                 picker.list.append(option);
                 picker.value = payload.label;
-                picker.dispatchEvent(new Event('input'));
+                picker.dispatchEvent(new Event('input', { bubbles: true }));
                 form.reset();
                 form.querySelector('input[type="search"]').dispatchEvent(new Event('input'));
                 dialog.close();
