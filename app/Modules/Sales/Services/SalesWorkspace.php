@@ -39,12 +39,14 @@ class SalesWorkspace
         return WarehouseAccess::documents(Document::query())->with('type')->whereHas('type', fn ($q) => $q->where('module_code', 'sales')->when($f['kind'] ?? null, fn ($q, $k) => $q->where('code', SalesService::TYPES[$k] ?? '')))->when($f['q'] ?? null, fn ($q, $v) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$v.'%')->orWhere('id', $v)))->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v), fn ($q) => $q->where('status', '!=', 'reversed'))->latest('id')->paginate(10)->withQueryString();
     }
 
-    public function form(string $kind, ?int $customer, ?int $invoice, bool $directDispatch = false): array
+    public function form(string $kind, ?int $customer, ?int $invoice, bool $directDispatch = false, array $restored = []): array
     {
         $sources = [];
         $returns = [];
+        $customers = $this->customers();
+        $positions = $kind === 'dispatch' && $customer ? $this->positions($restored) : collect();
         if ($customer) {
-            abort_unless($this->customers()->contains('id', $customer), 404);
+            abort_unless($customers->contains('id', $customer), 404);
             if ($kind === 'dispatch' && ! $directDispatch) {
                 foreach (SalesOrderLine::with('order.document', 'item.baseUnit')->whereHas('order', fn ($q) => $q->where('customer_party_role_id', $customer)->whereHas('document', fn ($q) => $q->where('status', 'posted')))->get() as $line) {
                     $left = bcsub($line->base_quantity, $this->sales->dispatched($line->id), 6);
@@ -55,7 +57,7 @@ class SalesWorkspace
             }
             if ($kind === 'dispatch' && $directDispatch) {
                 $byItem = [];
-                foreach ($this->positions() as $position) {
+                foreach ($positions as $position) {
                     if ($position['direct_dispatch_eligible'] && bccomp($position['available'], '0', 6) > 0) {
                         $byItem[$position['item_id']] = ['id' => $position['item_id'], 'item_id' => $position['item_id'], 'label' => $position['item_label'], 'remaining' => $position['available']];
                     }
@@ -81,14 +83,30 @@ class SalesWorkspace
             }
         }
 
-        $positions = $this->positions();
-
-        return ['kind' => $kind, 'directDispatch' => $directDispatch, 'customerId' => $customer, 'invoiceId' => $invoice, 'customers' => $this->customers(), 'eligibleParties' => Party::query()->where('is_active', true)->whereDoesntHave('roles', fn ($q) => $q->whereHas('type', fn ($type) => $type->where('code', 'customer')))->with(['roles.type', 'addresses' => fn ($q) => $q->where('is_active', true)])->orderBy('legal_name')->get(), 'terms' => PaymentTerm::where('is_active', true)->get(), 'warehouses' => WarehouseAccess::restrict(Warehouse::query(), 'warehouses.id')->where('is_active', true)->get(), 'locations' => WarehouseAccess::restrict(WarehouseLocation::query(), 'warehouse_locations.warehouse_id')->with('warehouse')->where('is_active', true)->whereIn('location_type', ['internal', 'quarantine'])->whereHas('warehouse', fn ($q) => $q->where('is_active', true))->get(), 'sources' => $sources, 'returnChoices' => $returns, 'positions' => $positions, 'invoices' => $customer ? SalesInvoice::with('document')->where('customer_party_role_id', $customer)->whereHas('document', fn ($q) => WarehouseAccess::documents($q)->where('status', 'posted'))->latest('document_id')->get() : collect()];
+        return ['kind' => $kind, 'directDispatch' => $directDispatch, 'customerId' => $customer, 'invoiceId' => $invoice, 'customers' => $customers, 'eligibleParties' => Party::query()->where('is_active', true)->whereDoesntHave('roles', fn ($q) => $q->whereHas('type', fn ($type) => $type->where('code', 'customer')))->with(['roles.type', 'addresses' => fn ($q) => $q->where('is_active', true)])->orderBy('legal_name')->get(), 'terms' => PaymentTerm::where('is_active', true)->get(), 'warehouses' => WarehouseAccess::restrict(Warehouse::query(), 'warehouses.id')->where('is_active', true)->get(), 'locations' => WarehouseAccess::restrict(WarehouseLocation::query(), 'warehouse_locations.warehouse_id')->with('warehouse')->where('is_active', true)->whereIn('location_type', ['internal', 'quarantine'])->whereHas('warehouse', fn ($q) => $q->where('is_active', true))->get(), 'sources' => $sources, 'returnChoices' => $returns, 'positions' => $positions, 'invoices' => $customer ? SalesInvoice::with('document')->where('customer_party_role_id', $customer)->whereHas('document', fn ($q) => WarehouseAccess::documents($q)->where('status', 'posted'))->latest('document_id')->get() : collect()];
     }
 
-    public function positions(): mixed
+    public function positions(array $restored = []): mixed
     {
-        return WarehouseAccess::atLocation(StockPosition::query())->with('lot.item.baseUnit', 'lot.item.variant', 'location.warehouse')->whereHas('lot', fn ($q) => $q->where('quality_status', 'released')->where(fn ($q) => $q->whereNull('expires_on')->orWhereDate('expires_on', '>=', G::businessDate()))->whereHas('item', fn ($q) => $q->where('item_type', 'finished')->where('is_active', true)->where('is_stocked', true)))->whereHas('location', fn ($q) => $q->where('is_active', true)->where('location_type', 'internal')->whereHas('warehouse', fn ($q) => $q->where('is_active', true)))->get()->map(fn ($p) => ['id' => $p->id, 'item_id' => $p->lot->item_id, 'item_label' => $p->lot->item->sku.' / '.$p->lot->item->name.' / '.$p->lot->item->baseUnit->code, 'direct_dispatch_eligible' => $p->lot->item->baseUnit->is_active && in_array($p->lot->item->baseUnit->code, ['SUIT', 'PACK']) && ($p->lot->item->baseUnit->code === 'PACK' || ($p->lot->item->variant && $p->lot->item->variant->is_active)), 'warehouse_id' => $p->location->warehouse_id, 'on_hand' => $this->stock->onHand($p->id), 'available' => $this->stock->available($p->id), 'label' => $p->lot->item->sku.' / '.$p->lot->lot_number.' / '.$p->location->warehouse->code.'/'.$p->location->code.' / '.$this->stock->available($p->id).' '.$p->lot->item->baseUnit->code])->filter(fn ($p) => bccomp($p['on_hand'], '0', 6) > 0)->values();
+        return WarehouseAccess::atLocation(StockPosition::query())->with('lot.item.baseUnit', 'lot.item.variant', 'location.warehouse')->whereHas('lot', fn ($q) => $q->where('quality_status', 'released')->where(fn ($q) => $q->whereNull('expires_on')->orWhereDate('expires_on', '>=', G::businessDate()))->whereHas('item', fn ($q) => $q->where('item_type', 'finished')->where('is_active', true)->where('is_stocked', true)))->whereHas('location', fn ($q) => $q->where('is_active', true)->where('location_type', 'internal')->whereHas('warehouse', fn ($q) => $q->where('is_active', true)))->get()->map(function ($p) use ($restored) {
+            $item = $p->lot->item;
+            $unit = $item->baseUnit->code;
+            $warehouse = $p->location->warehouse;
+            $onHand = bcadd($this->stock->onHand($p->id), $restored[$p->id] ?? '0', 6);
+            $available = bcsub($onHand, $this->stock->reserved($p->id), 6);
+
+            return [
+                'id' => $p->id,
+                'item_id' => $item->id,
+                'item_label' => $item->sku.' / '.$item->name.' / '.$unit,
+                'direct_dispatch_eligible' => $item->baseUnit->is_active && ($unit === 'PACK' || ($unit === 'SUIT' && $item->variant?->is_active)),
+                'warehouse_id' => $warehouse->id,
+                'on_hand' => $onHand,
+                'available' => $available,
+                'label' => $item->sku.' / '.$p->lot->lot_number.' / '.$warehouse->code.'/'.$p->location->code.' / '.$available.' '.$unit,
+                'sale_label' => $p->lot->lot_number.' / '.$warehouse->name.' ('.$warehouse->code.') / '.$item->sku.' / '.bcadd($available, '0', 0).' '.$unit.' available',
+            ];
+        })->filter(fn ($p) => bccomp($p['on_hand'], '0', 6) > 0)->values();
     }
 
     public function items(string $q): mixed
@@ -130,6 +148,8 @@ class SalesWorkspace
             }
         }
 
-        return ['document' => $doc, 'kind' => $kind, 'header' => $header, 'customer' => $customer->load('party', 'customerProfile'), 'progress' => $progress, 'closed' => $kind === 'order' && $this->sales->closed($doc->id), 'reservations' => WarehouseAccess::atLocation(StockReservation::query(), 'position.location')->where('document_id', $doc->id)->whereRaw('quantity>fulfilled_quantity+released_quantity')->get(), 'positions' => $kind === 'order' ? $this->positions() : collect()];
+        return ['document' => $doc, 'kind' => $kind, 'header' => $header, 'customer' => $customer->load('party', 'customerProfile'), 'progress' => $progress, 'closed' => $kind === 'order' && $this->sales->closed($doc->id), 'reservations' => WarehouseAccess::atLocation(StockReservation::query(), 'position.location')->where('document_id', $doc->id)->whereRaw('quantity>fulfilled_quantity+released_quantity')->get(), 'positions' => $kind === 'order' ? $this->positions() : collect(),
+            'dispatchInvoice' => $kind === 'dispatch' ? $this->sales->directDispatchInvoice($doc) : null,
+        ];
     }
 }

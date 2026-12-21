@@ -3,12 +3,19 @@
 use App\Modules\Sales\Http\Controllers\SalesController as C;
 use App\Modules\Sales\Http\Controllers\SalesDocumentController;
 use App\Modules\Sales\Http\Controllers\DirectSaleController;
+use App\Modules\Sales\Http\Controllers\WarehouseSaleController;
 use Illuminate\Support\Facades\Route;
 
 // Customer CRUD remains in Parties; no second customer identity master.
 Route::middleware(['auth', 'active.user', 'permission:sales.documents.view'])->prefix('sales')->name('sales.')->group(function () {
     Route::get('/', fn () => to_route('sales.index'))->name('overview');
     Route::get('/documents', [C::class, 'index'])->name('index');
+    Route::get('/warehouse-sales', [WarehouseSaleController::class, 'index'])->name('warehouse-sales.index');
+    Route::middleware('permission:sales.documents.manage')->prefix('warehouse-sales/{document}')->where(['document' => '[0-9]+'])->name('warehouse-sales.')->group(function () {
+        Route::get('/edit', [WarehouseSaleController::class, 'edit'])->name('edit');
+        Route::put('/', [WarehouseSaleController::class, 'update'])->name('update');
+        Route::delete('/', [WarehouseSaleController::class, 'destroy'])->name('destroy');
+    });
     Route::get('/documents/create', [C::class, 'create'])->middleware('permission:sales.documents.manage')->name('create');
     Route::get('/direct-sale', [DirectSaleController::class, 'create'])->middleware('permission:sales.documents.manage')->name('direct-sale.create');
     Route::post('/direct-sale', [DirectSaleController::class, 'store'])->middleware('permission:sales.documents.manage')->name('direct-sale.store');

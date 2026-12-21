@@ -1,5 +1,21 @@
 # Physical suit stock follow-up — 2026-10-28
 
+## Available ready suits PDF
+
+On **Inventory → Physical suit stock**, select **Download stock PDF** to export
+all matching rows across the warehouses you can view. The report groups ready
+suits by article and warehouse and shows on-hand, reserved, and available
+quantities for released, unexpired stock in active warehouse storage. Articles
+with no quantity available are omitted. The export uses the selected filters
+and includes rows beyond the current screen page.
+
+Choose **Print stock report** to open the same filtered PDF in a new tab.
+Use the PDF viewer's print button to print it.
+
+The A4 report uses the logo, company name, address, and contacts from Company
+Settings. It fits on one page when space permits. For longer reports, the
+company profile and column headings repeat and the footer shows page numbers.
+
 ## Enter multiple suit items at once — 2026-12-17
 
 In **Add ready suits**, choose **Existing suits** or **New suits** and set the date

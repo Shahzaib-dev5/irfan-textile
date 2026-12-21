@@ -670,24 +670,7 @@ class InventoryService
             foreach ($positions as $position) {
                 $this->ledger->position($position, $date);
             }
-            $movements = [];
-            $allocations = [];
-            // Reverse in descending movement order so destination layers are checked before source restoration.
-            foreach ($original->movements()->orderByDesc('sequence')->get() as $movement) {
-                $inverse = $this->ledger->movement($actor, $doc, $movement->stock_position_id, D::negative($movement->quantity_delta), 'reversal', $movement->id);
-                $movements[$movement->id] = $inverse;
-                foreach ($movement->allocations as $allocation) {
-                    $layer = StockCostLayer::lockForUpdate()->findOrFail($allocation->stock_cost_layer_id);
-                    $allocations[$allocation->id] = $this->ledger->allocate($inverse, $layer, D::negative($allocation->quantity_delta));
-                }
-            }
-            foreach (InventoryValueEntry::where('document_id', $id)->orderBy('sequence')->get() as $value) {
-                $allocation = $allocations[$value->inventory_layer_allocation_id] ?? null;
-                if (! $allocation) {
-                    InventoryGuard::fail('Original cost entry has no reversible quantity allocation.');
-                }
-                $this->ledger->value($doc, StockCostLayer::findOrFail($value->stock_cost_layer_id), $allocation, D::negative($value->amount_pkr, 4), 'reversal', $value->id);
-            }
+            [$movements, $allocations] = $this->ledger->reverseMovements($actor, $original, $doc);
             if ($original->adjustment) {
                 foreach ($original->adjustment->lines as $line) {
                     $rate = null;

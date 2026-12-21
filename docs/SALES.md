@@ -1,5 +1,43 @@
 # Phase 11 - Wholesale Sales and Customers
 
+## Warehouse sales list and corrections
+
+Open **Sales → Warehouse sales → New warehouse sale**. Choosing a customer loads their sale
+form and the available stock automatically. Filter by warehouse, pick released
+lots, and enter the quantity, price and discount for each line. The summary
+shows an estimated invoice total before confirmation.
+
+Open **Sales → Warehouse sales** to search by customer or dispatch number,
+filter by status, and open the dispatch or its invoice PDF. Edit replaces a
+draft and retains its cancelled version in the history. Delete cancels a draft.
+For a confirmed sale, an authorized user can **Edit** to reverse the original
+and post a replacement, or **Void** to reverse it and restore stock. The
+original documents and the linked reversals stay in the audit history. Finance
+reversal and Sales confirmation permissions are required for posted corrections.
+
+Resolve active receipts or other settlements, draft invoices, returns, and
+credit notes before correcting the sale. An invoice shared across dispatches
+requires correction through the existing sales and finance workflows. A posted
+correction uses an open accounting date on or after the original documents and
+the latest movement at each affected stock position. Review stock availability
+before confirming a replacement. No database migration is required.
+
+## Automatic invoicing for warehouse sales
+
+Open **Sales → Warehouse sales → New warehouse sale**, or choose **Direct dispatch** on
+**New dispatch**. Select the customer and released warehouse lots, then enter
+the actual quantities, selling prices and any line discounts. Choose
+**Confirm dispatch and create invoice** to post both documents and return to
+**Warehouse sales**. Confirming a saved draft or posted-sale replacement also
+returns to that list. Open the invoice or download its PDF from the sale row.
+
+The dispatch issues stock at FIFO cost and records revenue. The matched
+invoice bills the full dispatch and moves its value from unbilled to customer
+receivables. Both documents post together. The invoice uses the customer's
+payment terms and requires a positive total. Finance records payments
+separately. **From order** and previously confirmed unbilled dispatches use
+the manual matched-invoice workflow. No database migration is required.
+
 ## Previous outstanding on sale invoices
 
 Direct Sale and dispatch-matched invoice PDFs and A4 previews show the
@@ -48,10 +86,9 @@ Sales > Dispatch now offers **From order** (the existing workflow) and
 **Direct dispatch**. Direct dispatch selects the customer, actual released
 finished stock, warehouse, quantity and agreed selling price, then confirms a
 tagged dispatch without creating an order. It posts the same FIFO stock/COGS and
-unbilled-revenue journal as an order dispatch. Create the invoice from that
-posted dispatch next; invoice matching reclassifies unbilled AR to customer AR.
-An authorized Finance user then records and allocates the customer receipt.
-These remain separate source documents and do not duplicate revenue or stock.
+unbilled-revenue journal as an order dispatch. Current confirmations
+[create the matched invoice automatically](#automatic-invoicing-for-warehouse-sales).
+An authorized Finance user records and allocates the customer receipt.
 
 Each Direct Dispatch line has search fields for the finished item and source
 lot. Choose an item first to search its available lots. When a warehouse is

@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Models\VendorProfile;
 use App\Models\WarehouseLocation;
 use App\Modules\Catalog\Services\CatalogService;
+use App\Modules\Inventory\Services\InventoryGuard;
 use App\Modules\Inventory\Services\InventoryInquiry;
 use App\Modules\Inventory\Services\StockLedger;
 use App\Modules\Warehouses\Services\WarehouseService;
@@ -37,6 +38,47 @@ use Tests\TestCase;
 class InventoryTest extends TestCase
 {
     use InventoryFixtures,RefreshDatabase;
+
+    public function test_availability_hides_zero_stock_on_screen_and_in_pdf_exports(): void
+    {
+        $zero = $this->opening('7', '10', lot: 'ZERO-INTERNAL-LOT');
+        $this->inventory->reverse($this->admin->id, $zero->id, $this->date, 'Reverse the original count', (string) Str::uuid());
+
+        $party = Party::create(['code' => 'ZERO-VENDOR', 'legal_name' => 'Vendor with zero stock', 'party_kind' => 'organization', 'is_active' => true]);
+        $role = PartyRole::create(['party_id' => $party->id, 'party_role_type_id' => PartyRoleType::where('code', 'vendor')->value('id'), 'is_active' => true]);
+        VendorProfile::create(['party_role_id' => $role->id, 'payment_term_id' => PaymentTerm::firstOrFail()->id]);
+        $custody = WarehouseLocation::factory()->create([
+            'warehouse_id' => $this->destination->warehouse_id,
+            'location_type' => 'contractor',
+            'contractor_vendor_party_role_id' => $role->id,
+        ]);
+        $opening = $this->opening('25', '10', lot: 'CURRENT-STOCK-LOT');
+        $outbound = $this->postDocument($this->transfer($this->position($opening), '10', $custody->id));
+        $vendorPosition = $outbound->transfer->lines()->sole()->destination_stock_position_id;
+        $this->postDocument($this->transfer($vendorPosition, '10', $this->source->id));
+
+        $this->get(route('inventory.index'))->assertOk()
+            ->assertSee('Download stock PDF')->assertSee('Print report')
+            ->assertSee('CURRENT-STOCK-LOT')->assertDontSee('ZERO-INTERNAL-LOT')->assertDontSee($party->legal_name)
+            ->assertViewHas('positions', fn ($positions) => $positions->total() === 1)
+            ->assertViewHas('summary', fn ($summary) => $summary['vendors']->isEmpty());
+        $inquiry = app(InventoryInquiry::class);
+        $this->assertTrue($inquiry->stockReportRows(['q' => 'ZERO-INTERNAL-LOT'])->isEmpty());
+        $this->assertTrue($inquiry->stockReportRows(['warehouse_id' => $custody->warehouse_id])->isEmpty());
+        $row = $inquiry->stockReportRows([])->sole();
+        $this->assertSame('CURRENT-STOCK-LOT', $row['lot']);
+        $this->assertSame('25.000000', $row['onHand']);
+        $this->assertSame('M', $row['unit']);
+
+        $filters = ['q' => 'CURRENT-STOCK-LOT', 'warehouse_id' => $this->source->warehouse_id];
+        $filename = 'inventory-availability-'.InventoryGuard::businessDate().'.pdf';
+        $this->get(route('inventory.availability.pdf', $filters))->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')->assertDownload($filename);
+        $this->get(route('inventory.availability.print', $filters))->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'inline; filename="'.$filename.'"');
+        $this->actingAs(User::factory()->create())->get(route('inventory.availability.pdf'))->assertForbidden();
+    }
 
     protected function setUp(): void
     {

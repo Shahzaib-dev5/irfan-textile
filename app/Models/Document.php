@@ -33,6 +33,11 @@ class Document extends InventoryRecord
         return $this->belongsTo(DocumentType::class, 'document_type_id');
     }
 
+    public function reversalOf(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'reversal_of_document_id');
+    }
+
     public function movements(): HasMany
     {
         return $this->hasMany(StockMovement::class);

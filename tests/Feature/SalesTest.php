@@ -9,6 +9,7 @@ use App\Models\Item;
 use App\Models\ItemUnitConversion;
 use App\Models\JournalLine;
 use App\Models\LedgerAccount;
+use App\Models\PartyOpenItem;
 use App\Models\PostingAccount;
 use App\Models\SalesDispatch;
 use App\Models\SalesInvoice;
@@ -57,6 +58,7 @@ class SalesTest extends TestCase
         $data = $this->dispatchData($order, '40');
         $dispatch = $this->sales->confirm($this->admin->id, $data);
         $this->assertSame($dispatch->id, $this->sales->confirm($this->admin->id, $data)->id);
+        $this->assertDatabaseCount('sales_invoices', 0);
         $this->assertSame('60.000000', app(StockLedger::class)->onHand($this->sellPosition));
         $this->assertSame('3960.0000', SalesDispatch::find($dispatch->id)->lines->first()->net_revenue_amount);
         $invoiceData = $this->invoiceData($dispatch);
@@ -68,13 +70,19 @@ class SalesTest extends TestCase
         $this->invalid(fn () => $this->sales->confirm($this->admin->id, $this->invoiceData($dispatch, '1')), 'exceeds');
     }
 
-    public function test_direct_dispatch_confirms_without_an_order_line(): void
+    public function test_direct_dispatch_posts_one_linked_invoice_and_stock_issue_per_line(): void
     {
         $data = $this->salesData('dispatch', [[
             'item_id' => (string) $this->variant->item_id,
             'stock_position_id' => (string) $this->sellPosition,
             'base_quantity' => '10',
             'unit_price' => '100',
+            'discount_amount' => '25',
+        ], [
+            'item_id' => (string) $this->variant->item_id,
+            'stock_position_id' => (string) $this->sellPosition,
+            'base_quantity' => '2',
+            'unit_price' => '70',
         ]]) + ['intent' => 'confirm'];
         $url = route('sales.store');
 
@@ -86,13 +94,64 @@ class SalesTest extends TestCase
         $this->postJson($url, $missingPrice)->assertUnprocessable()
             ->assertJsonValidationErrors('lines.0.unit_price')->assertJsonMissingValidationErrors('lines.0.sales_order_line_id');
 
-        $this->post($url, $data + ['direct_dispatch' => '1'])->assertRedirect()->assertSessionHasNoErrors();
+        $response = $this->post($url, $data + ['direct_dispatch' => '1'])->assertSessionHasNoErrors();
         $dispatch = SalesDispatch::whereHas('document', fn ($query) => $query->where('idempotency_key', $data['idempotency_key']))->sole();
-        $line = $dispatch->lines()->sole();
+        $lines = $dispatch->lines()->orderBy('line_no')->get();
+        $line = $lines->first();
         $this->assertSame('posted', $dispatch->document->status);
         $this->assertNull($line->sales_order_line_id);
         $this->assertSame($this->variant->item_id, $line->direct_item_id);
-        $this->assertSame('1000.0000', $line->net_revenue_amount);
+        $this->assertSame('975.0000', $line->net_revenue_amount);
+
+        $invoice = SalesInvoice::sole();
+        $response->assertRedirect(route('sales.warehouse-sales.index'));
+        $this->assertSame('posted', $invoice->document->status);
+        $this->assertSame($this->customer->id, $invoice->customer_party_role_id);
+        $this->assertFalse($invoice->is_direct_sale);
+        $this->assertSame('1115.0000', $invoice->net_amount);
+        $invoiceLines = $invoice->lines()->orderBy('line_no')->get();
+        $this->assertSame($lines->modelKeys(), $invoiceLines->map(fn ($line) => $line->matches->sole()->sales_dispatch_line_id)->all());
+        $this->assertSame(['10.000000', '2.000000'], $invoiceLines->pluck('base_quantity')->all());
+        $this->assertSame(['100.00000000', '70.00000000'], $invoiceLines->pluck('unit_price')->all());
+        $this->assertSame(['25.0000', '0.0000'], $invoiceLines->pluck('discount_amount')->all());
+        $this->assertSame(2, JournalLine::where('journal_entry_id', $invoice->document_id)->count());
+        $this->assertSame(1, PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $invoice->document_id))->count());
+        $this->assertSame('1115.0000', $this->sales->exposure($this->customer->id));
+
+        $this->post($url, $data + ['direct_dispatch' => '1'])->assertRedirect(route('sales.warehouse-sales.index'))->assertSessionHasNoErrors();
+        $this->get(route('sales.warehouse-sales.index'))->assertOk()
+            ->assertSee($dispatch->document->number)->assertSee($invoice->document->number)
+            ->assertSee(route('sales.document', [$invoice->document, 'pdf']), false);
+        $this->get(route('sales.show', $dispatch->document))->assertOk()->assertSee('Download invoice PDF');
+        $this->get(route('sales.document', [$invoice->document, 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertDatabaseCount('sales_invoices', 1);
+        $this->assertSame(2, StockMovement::where('document_id', $dispatch->document_id)->count());
+        $this->assertSame(0, StockMovement::where('document_id', $invoice->document_id)->count());
+        $this->assertSame('88.000000', app(StockLedger::class)->onHand($this->sellPosition));
+        $this->invalid(fn () => $this->sales->confirm($this->admin->id, $this->invoiceData($dispatch->document, '1')), 'exceeds');
+    }
+
+    public function test_direct_dispatch_draft_posts_invoice_on_confirmation_and_rolls_back_if_invoicing_fails(): void
+    {
+        $line = [
+            'item_id' => $this->variant->item_id,
+            'stock_position_id' => $this->sellPosition,
+            'base_quantity' => '10',
+            'unit_price' => '0',
+        ];
+        $draft = $this->sales->save($this->admin->id, $this->salesData('dispatch', [$line]) + ['direct_dispatch' => true]);
+        $this->invalid(fn () => $this->sales->post($this->admin->id, $draft->id, $draft->idempotency_key, 0), 'positive matched value');
+        $this->assertSame('draft', $draft->fresh()->status);
+        $this->assertDatabaseCount('sales_invoices', 0);
+        $this->assertDatabaseMissing('journal_entries', ['document_id' => $draft->id]);
+        $this->assertSame('100.000000', app(StockLedger::class)->onHand($this->sellPosition));
+
+        $line['unit_price'] = '100';
+        $draft = $this->sales->save($this->admin->id, $this->salesData('dispatch', [$line]) + ['direct_dispatch' => true]);
+        $this->get(route('sales.show', $draft))->assertOk()->assertSee('Confirm dispatch and create invoice');
+        $response = $this->post(route('sales.action', [$draft, 'post']), ['key' => $draft->idempotency_key, 'lock_version' => 0]);
+        $response->assertRedirect(route('sales.warehouse-sales.index'))->assertSessionHasNoErrors();
+        $this->assertSame('posted', SalesInvoice::sole()->document->status);
         $this->assertSame('90.000000', app(StockLedger::class)->onHand($this->sellPosition));
     }
 

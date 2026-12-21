@@ -43,6 +43,24 @@ class SalesConcurrencyTest extends TestCase
         $this->assertSame('20.000000', app(StockLedger::class)->onHand($this->sellPosition));
     }
 
+    public function test_concurrent_direct_dispatch_retries_post_one_invoice(): void
+    {
+        $data = $this->salesData('dispatch', [[
+            'item_id' => $this->variant->item_id,
+            'stock_position_id' => $this->sellPosition,
+            'base_quantity' => '80',
+            'unit_price' => '100',
+        ]]) + ['direct_dispatch' => true];
+        $task = ['action' => 'sales_confirm', 'input' => $data];
+        $out = $this->race([$task, $task]);
+
+        $this->assertSame(['posted', 'posted'], array_column($out, 'result'), json_encode($out));
+        $dispatch = SalesDispatch::sole();
+        $invoice = SalesInvoice::sole();
+        $this->assertSame($invoice->document_id, $this->sales->directDispatchInvoice($dispatch->document)->id);
+        $this->assertSame('20.000000', app(StockLedger::class)->onHand($this->sellPosition));
+    }
+
     public function test_competing_orders_cannot_dispatch_the_same_stock_twice(): void
     {
         $a = $this->salesOrder('80');

@@ -1,3 +1,32 @@
+## Inventory availability PDF (2026-12-18)
+
+Inventory availability exports all matching nonzero stock positions to a
+branded A4 PDF with warehouse or vendor custody, lot, quality, and unit.
+The screen hides zero-on-hand stock and summary rows. Historical movements
+remain available in the stock ledger.
+
+## Ready suit availability PDF (2026-12-18)
+
+Physical suit stock exports released, unexpired ready suit availability by
+article and warehouse. The A4 download uses the existing company profile,
+warehouse access rules, and stock ledger. [Operator guide](PHYSICAL_SUIT_STOCK.md#available-ready-suits-pdf)
+
+## Warehouse sales workspace (2026-12-18)
+
+Selecting a customer loads the redesigned warehouse sale form automatically.
+The dedicated list provides invoice links, draft editing and cancellation, and
+permission-controlled posted corrections through reversals. The existing
+schema supports all three workflows. [Sales guide](SALES.md#warehouse-sales-list-and-corrections)
+
+## Automatic invoicing for warehouse sales (2026-12-18)
+
+Confirming a direct warehouse dispatch posts its linked invoice in the same
+transaction and opens the warehouse sales list with a link to the invoice.
+A saved direct dispatch draft follows the same workflow. Order-based dispatch
+and previously posted unbilled dispatches use manual invoice matching.
+Finance records customer payments separately.
+[Sales workflow](SALES.md#automatic-invoicing-for-warehouse-sales)
+
 ## Multiple ready suit items in one confirmation (2026-12-17)
 
 **Add ready suits** supports adding and removing item lines for both opening
@@ -136,8 +165,8 @@ for HR and Payroll. Payroll payment and reversal use the corresponding Finance
 permissions. **Users → Edit user** allows system administrators to assign
 warehouses. Inventory stock, totals, documents and movements, Sales
 availability and the stock dispatch and return workflows use those assignments.
-**Sales → Sell warehouse stock** opens the warehouse and lot picker. Forged
-stock selections are denied by the backend. Module permissions still govern
+**Sales → Warehouse sales → New warehouse sale** opens the warehouse and lot
+picker. Forged stock selections are denied by the backend. Module permissions still govern
 access, and wholesale access remains separate.
 
 Files span the Identity forms and user service, HR/Payroll routes and views,

@@ -48,6 +48,7 @@ class WarehouseAccess
             'adjustment.lines.position.location', 'transfer.lines.source.location', 'transfer.lines.destination.location',
             'salesDispatch.lines.position.location', 'salesReturn.lines.position.location', 'salesReturn.lines.dispatchLine.position.location',
             'salesInvoice.lines.matches.dispatchLine.position.location',
+            'reversalOf.salesInvoice.lines.matches.dispatchLine.position.location',
             'salesCreditNote.invoice.lines.matches.dispatchLine.position.location', 'salesCreditNote.lines.returnLine.position.location',
         ] as $path) {
             $query->whereDoesntHave($path, $outside);

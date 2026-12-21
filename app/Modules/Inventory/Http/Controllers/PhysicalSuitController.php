@@ -3,6 +3,7 @@
 namespace App\Modules\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\Company;
 use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\ProductVariant;
@@ -11,6 +12,8 @@ use App\Models\Unit;
 use App\Models\Warehouse;
 use App\Modules\Catalog\CatalogRegistry;
 use App\Modules\Catalog\Services\CatalogService;
+use App\Modules\Core\Services\CompanyBranding;
+use App\Modules\Core\Services\TransactionDocumentRenderer;
 use App\Modules\Inventory\Http\Requests\PhysicalSuitRequest;
 use App\Modules\Inventory\Services\InventoryGuard;
 use App\Modules\Inventory\Services\InventoryInquiry;
@@ -33,6 +36,24 @@ class PhysicalSuitController extends Controller
         $warehouses = WarehouseAccess::restrict(Warehouse::query(), 'warehouses.id')->orderBy('name')->get();
 
         return view('module.inventory::physical.index', compact('positions', 'warehouses', 'fabric'));
+    }
+
+    public function availabilityPdf(Request $request, InventoryInquiry $inquiry, CompanyBranding $branding, TransactionDocumentRenderer $renderer)
+    {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+            'warehouse_id' => ['nullable', 'integer', 'min:1'],
+            'quality_status' => ['nullable', 'in:pending,released,held,rejected'],
+        ]);
+        $company = Company::find(1);
+        $asOf = now($company?->timezone ?? 'Asia/Karachi');
+        $rows = $inquiry->readySuitAvailability($filters, $asOf->toDateString());
+        $total = $rows->reduce(fn ($sum, $row) => bcadd($sum, $row['available'], 6), '0.000000');
+        $logo = $branding->documentLogo();
+        $companyContacts = $renderer->companyContacts();
+        $html = view('module.inventory::stock-availability-pdf', compact('company', 'asOf', 'rows', 'total', 'logo', 'companyContacts'))->render();
+
+        return $renderer->pdf($html, 'ready-suit-availability-'.$asOf->toDateString().'.pdf', inline: $request->routeIs('physical-stock.availability.print'));
     }
 
     public function create(Request $request)

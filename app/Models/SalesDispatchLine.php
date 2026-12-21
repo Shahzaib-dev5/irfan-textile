@@ -3,10 +3,16 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class SalesDispatchLine extends InventoryDocumentPart
 {
     protected $table = 'sales_dispatch_lines';
+
+    public function invoiceMatches(): HasMany
+    {
+        return $this->hasMany(SalesInvoiceDispatchMatch::class);
+    }
 
     public function document(): BelongsTo
     {

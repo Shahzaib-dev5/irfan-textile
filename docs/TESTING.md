@@ -1,5 +1,52 @@
 # Testing and validation
 
+## Inventory availability PDF and zero-stock filtering (2026-12-18)
+
+The four focused tests passed with 78 assertions, covering a fully returned
+vendor balance, zero-on-hand lots, stock report download and print, and
+warehouse permissions. PDFium text extraction and visual review confirmed
+the repeated company profile, table headings, and page numbers on the
+single-page and multipage inventory fixtures.
+
+## Ready suit availability PDF (2026-12-18)
+
+Physical Suit Stock passed 17 tests with 179 assertions. Coverage includes
+the PDF download, article and warehouse grouping, reservations, quality and
+expiry filtering, and warehouse access. The 9-row A4 fixture fit on one
+page. The 54-row fixture used four pages. PDFium text extraction and visual
+review confirmed that all rows appeared once and that the company profile,
+column headings, and page numbers appeared on each page.
+
+## Warehouse sales workspace (2026-12-18)
+
+The targeted Sales, Finance integration, and Inventory reversal run passed
+28 tests and 306 assertions on the isolated local test database. It includes
+warehouse list filtering, draft edit and delete, posted replacement and void,
+rollback on insufficient stock, FIFO and ledger reconciliation, and guards
+for permissions and invoice settlements. The Edge browser smoke test verified
+automatic customer loading, stock search and invoice estimates at desktop and
+mobile widths. Vite build and route registration passed.
+
+A focused redirect rerun passed 4 tests with 106 assertions. It covered
+confirming a new sale, a saved draft, and a replacement, including the invoice
+PDF link on the warehouse sales list and access for the Wholesale operator.
+
+The expanded Inventory run encountered an existing custody test that calls
+the retired manual warehouse-location creation API. That test stopped while
+setting up its contractor location.
+
+## Automatic invoicing for warehouse sales (2026-12-18)
+
+The Sales, guided workspace, and Finance integration tests cover confirmation
+from the dispatch form and a saved draft, exact invoice quantities and prices,
+discounts, the customer receivable, PDF download, and rollback when the invoice
+cannot post. The order-based dispatch test checks that billing remains a
+separate step. The independent-worker test confirms that concurrent retries
+create one dispatch and one invoice. The Wholesale permission test checks
+confirmation and invoice access with an assigned warehouse and rejects the
+same sale without that assignment. Across two runs on PHP 8.4.9 and the
+isolated local test database, 24 tests passed with 247 assertions.
+
 ## Multiple ready suit items (2026-12-17)
 
 `PhysicalSuitStockTest` passed 15 tests and 164 assertions on PHP 8.4.9 with the

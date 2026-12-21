@@ -327,16 +327,25 @@ class FinanceService
         $data = ['kind' => 'reversal', 'document_date' => $date, 'description' => $reason,
             'source_document_id' => $source->id, 'idempotency_key' => (string) Str::uuid()];
 
-        return $this->execute($actor, $data, fn (Document $doc) => $this->reverse($actor, $doc, $data, true), 'accounting.finance.reverse');
+        return $this->execute($actor, $data, fn (Document $doc) => $this->reverse($actor, $doc, $data, 'direct_sale'), 'accounting.finance.reverse');
     }
 
-    private function reverse(int $actor, Document $doc, array $data, bool $directSale = false): void
+    public function reverseWarehouseSaleInvoice(int $actor, Document $invoice, string $date, string $reason): Document
+    {
+        $data = ['kind' => 'reversal', 'document_date' => $date, 'description' => $reason,
+            'source_document_id' => $invoice->id, 'idempotency_key' => (string) Str::uuid()];
+
+        return $this->execute($actor, $data, fn (Document $doc) => $this->reverse($actor, $doc, $data, 'warehouse_sale'), 'accounting.finance.reverse');
+    }
+
+    private function reverse(int $actor, Document $doc, array $data, string $scope = 'finance'): void
     {
         $original = Document::with('type', 'journal.lines')->lockForUpdate()->findOrFail($data['source_document_id']);
-        $allowed = $directSale
-            ? ($original->type->code === 'finance_receipt' || ($original->type->module_code === 'sales'
-                && \App\Models\SalesInvoice::whereKey($original->id)->where('is_direct_sale', true)->exists()))
-            : ($original->type->module_code === 'accounting' && in_array($original->type->code, ['finance_journal', 'finance_cash_journal', 'finance_opening', 'finance_payment', 'finance_receipt', 'finance_settlement', 'finance_supplier_credit', 'finance_direct_vendor_bill', 'finance_direct_supplier_bill', MoneyTransfer::DOCUMENT_CODE]));
+        $allowed = match ($scope) {
+            'direct_sale' => $original->type->code === 'finance_receipt' || ($original->type->code === 'sales_invoice' && $original->salesInvoice?->is_direct_sale),
+            'warehouse_sale' => $original->type->code === 'sales_invoice' && $original->salesInvoice?->is_direct_sale === false,
+            default => $original->type->module_code === 'accounting' && in_array($original->type->code, ['finance_journal', 'finance_cash_journal', 'finance_opening', 'finance_payment', 'finance_receipt', 'finance_settlement', 'finance_supplier_credit', 'finance_direct_vendor_bill', 'finance_direct_supplier_bill', MoneyTransfer::DOCUMENT_CODE]),
+        };
         if ($original->status !== 'posted' || $original->reversal_of_document_id || ! $allowed) {
             G::fail('Reverse a posted finance voucher once. Operational stock/sales corrections use their source workflows.');
         }
@@ -349,6 +358,9 @@ class FinanceService
         $doc->update(['reversal_of_document_id' => $original->id, 'reason' => $data['description']]);
         $itemIds = $this->voucherItems($original)->pluck('id');
         $allocations = $this->activeAllocations($original)->lockForUpdate()->get();
+        if ($scope === 'warehouse_sale' && $allocations->isNotEmpty()) {
+            G::fail('Reverse the invoice settlements in Finance before correcting this warehouse sale.');
+        }
         foreach ($allocations->groupBy('document_id') as $group) {
             $parent = SettlementBatch::findOrFail($group->first()->document_id);
             if (Document::findOrFail($parent->document_id)->document_date->format('Y-m-d') > $data['document_date']) {

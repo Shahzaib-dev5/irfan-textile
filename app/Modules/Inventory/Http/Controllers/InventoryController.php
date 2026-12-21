@@ -4,6 +4,8 @@ namespace App\Modules\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
+use App\Models\Company;
+use App\Modules\Core\Services\CompanyBranding;
 use App\Modules\Core\Services\TransactionDocumentRenderer;
 use App\Modules\Inventory\Services\TransferReport;
 use App\Models\Document;
@@ -35,12 +37,30 @@ class InventoryController extends Controller
     {
         $this->authorize('viewAny', Document::class);
         $filters = $request->only('q', 'warehouse_id', 'quality_status');
-        $positions = $inquiry->positions($filters);
+        $positions = $inquiry->positions($filters + ['hide_zero' => true]);
         $summary = $inquiry->availabilitySummary($filters);
         $itemGroups = $inquiry->itemBreakdown($filters);
         $warehouses = WarehouseAccess::restrict(Warehouse::query(), 'warehouses.id')->orderBy('name')->get();
 
         return view('module.inventory::stock', compact('positions', 'warehouses', 'summary', 'itemGroups'));
+    }
+
+    public function availabilityPdf(Request $request, InventoryInquiry $inquiry, CompanyBranding $branding, TransactionDocumentRenderer $renderer)
+    {
+        $this->authorize('viewAny', Document::class);
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+            'warehouse_id' => ['nullable', 'integer', 'min:1'],
+            'quality_status' => ['nullable', 'in:pending,released,held,rejected'],
+        ]);
+        $company = Company::find(1);
+        $asOf = now($company?->timezone ?? 'Asia/Karachi');
+        $rows = $inquiry->stockReportRows($filters);
+        $logo = $branding->documentLogo();
+        $companyContacts = $renderer->companyContacts();
+        $html = view('module.inventory::stock-availability-pdf', compact('company', 'asOf', 'rows', 'logo', 'companyContacts') + ['inventoryReport' => true])->render();
+
+        return $renderer->pdf($html, 'inventory-availability-'.$asOf->toDateString().'.pdf', inline: $request->routeIs('inventory.availability.print'));
     }
 
     public function directFabricPurchase(Request $request)

@@ -36,7 +36,11 @@ class SalesController extends Controller
     {
         $f = $r->validate(['kind' => 'required|in:order,dispatch,invoice,return,credit', 'customer' => 'nullable|integer', 'invoice' => 'nullable|integer', 'direct' => 'sometimes|boolean']);
 
-        return view('module.sales::form', $this->workspace->form($f['kind'], isset($f['customer']) ? (int) $f['customer'] : null, isset($f['invoice']) ? (int) $f['invoice'] : null, (bool) ($f['direct'] ?? false)));
+        $direct = $f['kind'] === 'dispatch' && (bool) ($f['direct'] ?? false);
+
+        return view($direct ? 'module.sales::warehouse-sale-form' : 'module.sales::form', $this->workspace->form(
+            $f['kind'], isset($f['customer']) ? (int) $f['customer'] : null, isset($f['invoice']) ? (int) $f['invoice'] : null, $direct,
+        ));
     }
 
     public function items(Request $r)
@@ -64,6 +68,10 @@ class SalesController extends Controller
     {
         $d = $r->input('intent') === 'confirm' ? $this->sales->confirm($r->user()->id, $r->validated()) : $this->sales->save($r->user()->id, $r->validated());
 
+        if ($invoice = $this->sales->directDispatchInvoice($d)) {
+            return to_route('sales.warehouse-sales.index')->with('status', 'Warehouse sale confirmed. Invoice '.$invoice->number.' is ready.');
+        }
+
         return redirect()->route('sales.show', $d)->with('status', $d->status === 'posted' ? 'Sales entry confirmed.' : 'Saved for later. Review the preview, then confirm.');
     }
 
@@ -78,8 +86,16 @@ class SalesController extends Controller
     {
         Gate::authorize('sales.view', $document);
         $d = $r->validated();
+        if ($action === 'post') {
+            $posted = $this->sales->post($r->user()->id, $document->id, $d['key'] ?? '', (int) $d['lock_version']);
+            if ($invoice = $this->sales->directDispatchInvoice($posted)) {
+                return to_route('sales.warehouse-sales.index')->with('status', 'Warehouse sale confirmed. Invoice '.$invoice->number.' is ready.');
+            }
+
+            return back()->with('status', 'Sales action completed.');
+        }
+
         match ($action) {
-            'post' => $this->sales->post($r->user()->id, $document->id, $d['key'] ?? '', (int) $d['lock_version']),
             'cancel' => $this->sales->cancel($r->user()->id, $document->id, (int) $d['lock_version'], $d['reason'] ?? ''),
             'close' => $this->sales->close($r->user()->id, $document->id, $d['reason'] ?? ''),
             'reserve' => $this->sales->reserve($r->user()->id, $document->id, $d),

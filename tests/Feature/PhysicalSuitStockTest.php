@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\AccessRole;
 use App\Models\BillOfMaterial;
+use App\Models\Company;
+use App\Models\CompanySetting;
 use App\Models\Document;
 use App\Models\Item;
 use App\Models\ManufacturingBatch;
@@ -12,6 +14,10 @@ use App\Models\StockLot;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Modules\Accounting\Services\FinanceReports;
+use App\Modules\Core\Services\CompanyBranding;
+use App\Modules\Core\Services\TransactionDocumentRenderer;
+use App\Modules\Inventory\Services\InventoryGuard;
+use App\Modules\Inventory\Services\InventoryInquiry;
 use App\Modules\Inventory\Services\PhysicalSuitStock;
 use App\Modules\Inventory\Services\StockLedger;
 use App\Modules\Sales\Services\SalesWorkspace;
@@ -62,6 +68,98 @@ class PhysicalSuitStockTest extends TestCase
         $this->get(route('physical-stock.index'))->assertOk()
             ->assertViewHas('positions', fn ($positions) => $positions->total() === 0)
             ->assertSeeText('No stock records match this selection.');
+    }
+
+    public function test_availability_pdf_uses_released_unreserved_suit_stock_and_warehouse_access(): void
+    {
+        $service = app(PhysicalSuitStock::class);
+        $data = $this->data();
+        $first = $service->confirm($this->admin->id, $data);
+        foreach ([
+            ['batch_number' => 'READY-002', 'quantity' => '5'],
+            ['batch_number' => 'READY-PENDING', 'quality_status' => 'pending'],
+            ['batch_number' => 'READY-EXPIRED'],
+            ['batch_number' => 'READY-OTHER', 'warehouse_location_id' => $this->source->id],
+        ] as $overrides) {
+            $service->confirm($this->admin->id, $overrides + ['request_key' => (string) Str::uuid()] + $data);
+        }
+        StockLot::where('lot_number', 'READY-EXPIRED')->firstOrFail()->update(['expires_on' => now()->subDays(2)->toDateString()]);
+        $transfer = $this->transfer($this->position($first), '20', $this->source->id);
+        $this->inventory->reserve($this->admin->id, $transfer->id, $transfer->lock_version);
+
+        $viewer = User::factory()->create();
+        $role = AccessRole::create(['code' => 'ready-stock-report-reader', 'name' => 'Ready stock report reader', 'is_active' => true]);
+        $role->permissions()->attach(Permission::where('code', 'inventory.view')->value('id'));
+        $viewer->accessRoles()->attach($role->id, ['assigned_by' => $this->admin->id]);
+        $viewer->warehouses()->attach($this->destination->warehouse_id);
+        $this->actingAs($viewer);
+
+        $inquiry = app(InventoryInquiry::class);
+        $row = $inquiry->readySuitAvailability(['q' => $this->variant->item->sku], $this->date)->sole();
+        $this->assertSame('25.000000', $row['onHand']);
+        $this->assertSame('20.000000', $row['reserved']);
+        $this->assertSame('5.000000', $row['available']);
+        $this->assertTrue($inquiry->readySuitAvailability(['warehouse_id' => $this->source->warehouse_id], $this->date)->isEmpty());
+        $this->assertTrue($inquiry->readySuitAvailability(['quality_status' => 'pending'], $this->date)->isEmpty());
+
+        $this->get(route('physical-stock.index'))->assertOk()->assertSee('Download stock PDF')->assertSee('Print stock report')
+            ->assertSee('formaction="'.route('physical-stock.availability.print').'" formtarget="_blank"', false);
+        $filename = 'ready-suit-availability-'.InventoryGuard::businessDate().'.pdf';
+        $filters = ['q' => $this->variant->item->sku, 'warehouse_id' => $this->destination->warehouse_id];
+        $pdf = $this->get(route('physical-stock.availability.pdf', $filters))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertDownload($filename);
+        $this->assertSame(1, preg_match_all('~/Type /Page\b~', $pdf->getContent()));
+        $preview = $this->get(route('physical-stock.availability.print', $filters))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'inline; filename="'.$filename.'"');
+        $this->assertSame(1, preg_match_all('~/Type /Page\b~', $preview->getContent()));
+        $this->actingAs(User::factory()->create())->get(route('physical-stock.availability.pdf'))->assertForbidden();
+        $this->get(route('physical-stock.availability.print'))->assertForbidden();
+    }
+
+    public function test_availability_pdf_fits_short_reports_and_paginates_long_reports(): void
+    {
+        $company = Company::findOrFail(1);
+        $company->update([
+            'legal_name' => 'Sample Textile Company',
+            'address_text' => 'Warehouse 17, Industrial Estate, Main Road, Faisalabad, Pakistan',
+            'email' => 'office@example.com',
+        ]);
+        CompanySetting::updateOrCreate(['setting_key' => 'company.invoice_contacts'], [
+            'value_json' => ['contacts' => [
+                ['name' => 'Main office', 'number' => '0300-1234567'],
+                ['name' => 'Dispatch office', 'number' => '0300-7654321'],
+            ]],
+            'updated_by' => $this->admin->id,
+        ]);
+        $renderer = app(TransactionDocumentRenderer::class);
+        $profile = [
+            'company' => $company,
+            'asOf' => now($company->timezone),
+            'logo' => app(CompanyBranding::class)->documentLogo(),
+            'companyContacts' => $renderer->companyContacts(),
+        ];
+
+        foreach ([9 => 1, 54 => 4] as $rowCount => $pageCount) {
+            $rows = collect(range(1, $rowCount))->map(fn ($line) => [
+                'sku' => sprintf('READY-%03d/WHITE-ROSE/THREE-PIECE', $line),
+                'name' => 'Printed embroidered lawn three-piece suit with embroidered front and patterned dupatta',
+                'warehouse' => $line <= 8 ? 'Main Warehouse' : 'Finished Goods Warehouse',
+                'onHand' => '120.000000', 'reserved' => '4.000000', 'available' => '116.000000',
+            ]);
+            $html = view('module.inventory::stock-availability-pdf', $profile + [
+                'rows' => $rows, 'total' => bcmul('116', (string) $rowCount, 6),
+            ])->render();
+            $pdf = $renderer->pdf($html, 'ready-suits.pdf')->getContent();
+            if (getenv('READY_SUIT_PDF_FIXTURES')) {
+                $directory = storage_path('framework/testing/ready-suit-pdf');
+                if (! is_dir($directory)) {
+                    mkdir($directory, 0775, true);
+                }
+                file_put_contents($directory.'/ready-suits-'.$rowCount.'.pdf', $pdf);
+            }
+            $this->assertSame($pageCount, preg_match_all('~/Type /Page\b~', $pdf));
+        }
     }
 
     public function test_conversion_consumes_material_and_preserves_value(): void

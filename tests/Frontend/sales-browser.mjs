@@ -14,15 +14,17 @@ const browser = process.env.SALES_BROWSER || [
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
 ].find(existsSync);
 assert.ok(browser, 'Set SALES_BROWSER to a compatible Chromium executable.');
-for (const kind of ['overview','order','dispatch','direct-dispatch','invoice','return','credit','show','availability','history']) assert.ok(existsSync(join(fixtures,kind+'.html')), 'Export PHPUnit browser fixtures first: '+kind);
+for (const kind of ['overview','order','dispatch','warehouse-customer','direct-dispatch','invoice','return','credit','show','availability','history']) assert.ok(existsSync(join(fixtures,kind+'.html')), 'Export PHPUnit browser fixtures first: '+kind);
 const pause = (ms) => new Promise((r) => setTimeout(r,ms));
 const server = createServer((req,res) => {
-    const pathname = new URL(req.url,'http://127.0.0.1').pathname;
+    const url = new URL(req.url,'http://127.0.0.1');
+    const pathname = url.pathname;
     if (pathname === '/sales/items') { res.writeHead(200,{'content-type':'application/json'});res.end(readFileSync(join(fixtures,'items.json')));return; }
-    const fixture = /^\/(overview|order|dispatch|direct-dispatch|invoice|return|credit|show|availability|history)\.html$/.exec(pathname);
-    if (fixture) {
+    const fixture = /^\/(overview|order|dispatch|warehouse-customer|direct-dispatch|invoice|return|credit|show|availability|history)\.html$/.exec(pathname)?.[1];
+    const loadedWarehouseSale = pathname === '/sales/documents/create' && url.searchParams.get('direct') === '1' && url.searchParams.get('customer');
+    if (fixture || loadedWarehouseSale) {
         const origin='http://127.0.0.1:'+server.address().port;
-        const html=readFileSync(join(fixtures,fixture[1]+'.html'),'utf8').replace(/https?:\/\/[^/"\s<>]+/g,origin);
+        const html=readFileSync(join(fixtures,(fixture || 'direct-dispatch')+'.html'),'utf8').replace(/https?:\/\/[^/"\s<>]+/g,origin);
         res.writeHead(200,{'content-type':'text/html; charset=utf-8'}); res.end(html); return;
     }
     const path=resolve(publicRoot,'.'+decodeURIComponent(pathname));
@@ -83,7 +85,9 @@ try {
         await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}).then(r=>writeFileSync(join(fixtures,kind+'-mobile.png'),Buffer.from(r.data,'base64')));
         await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     };
-    await open('direct-dispatch');
+    await open('warehouse-customer');
+    await evaluate("(() => { const select = document.querySelector('#customer-select'); select.selectedIndex = 1; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await waitFor("location.pathname === '/sales/documents/create' && new URLSearchParams(location.search).get('customer') && document.querySelector('#customer-select')?.value");
     await waitFor("document.getElementsByName('lines[0][item_id]')[0]?.options.length > 1");
     await evaluate(`(async () => {
         const form = document.querySelector('form[x-data]');
@@ -113,6 +117,10 @@ try {
         check(lotMatch, 'Lot search should find stock belonging to the selected item.');
         lotMatch.click();
         check(field('stock_position_id').value === String(lot.id), 'The selected lot ID should be submitted.');
+        model.lines[0].base_quantity = '2';
+        model.lines[0].unit_price = '120';
+        model.lines[0].discount_amount = '10';
+        check(model.estimatedTotal() === '230.00', 'The invoice estimate should use the warehouse quantity and discount.');
         model.add();
         await Alpine.nextTick();
         check(await search('item_id', sku, 1), 'The second line should have its own search.');
@@ -127,7 +135,11 @@ try {
         await Alpine.nextTick();
         check(!await search('item_id', sku) && !field('stock_position_id').value,
             'Sources should respect the warehouse filter.');
+        warehouse.value = '';
+        warehouse.dispatchEvent(new Event('change', {bubbles: true}));
+        await Alpine.nextTick();
     })()`);
+    await evaluate("document.activeElement.blur(); document.documentElement.classList.add('dark-mode'); window.scrollTo(0, 0);");
     await mobile('direct-dispatch');
     for(const kind of ['overview','show','availability','history']) { await open(kind); await mobile(kind); }
     for(const kind of ['order','dispatch','invoice','return','credit']) {
@@ -146,7 +158,7 @@ try {
         await mobile(kind);
     }
     assert.deepEqual(errors,[],'Browser JavaScript errors');
-    console.log('PASS ten Wholesale Sales screens: desktop/mobile, sidebar, Direct Dispatch search, stable line keys, direct confirmation and no JavaScript errors');
+    console.log('PASS Wholesale Sales browser checks including automatic warehouse customer loading, stock search, totals, and desktop/mobile layout');
 } catch(error) {
     if(browserLog)console.error(browserLog.slice(-3000));
     throw error;

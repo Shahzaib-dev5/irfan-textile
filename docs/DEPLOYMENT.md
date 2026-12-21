@@ -1,5 +1,33 @@
 # Deployment
 
+## Inventory availability PDF
+
+Deploy the Inventory availability controller, routes, inquiry service, and
+Blade views together. Refresh cached routes and views. The export reuses the
+existing company profile and PDF renderer and requires no migration.
+
+## Ready suit availability PDF
+
+Deploy the Inventory route, controller, inquiry service, and Blade views
+together. Refresh cached routes and views. The report uses the existing PDF
+renderer, Company Settings, stock ledger, and warehouse permissions, with no
+database migration or asset build required.
+
+## Warehouse sales form and corrections
+
+Deploy the Sales controllers, services, routes and Blade templates together
+with the shared Finance and Inventory changes. Build Vite assets and refresh
+cached routes and views. The existing document, invoice match, stock ledger,
+journal, and settlement tables support the workflow. No migration or SQL
+import is required.
+
+## Automatic invoicing for warehouse sales
+
+Deploy the updated Sales PHP files and Blade views together and refresh cached
+views. This uses the existing sales dispatch, invoice matching, and journal
+tables. The release requires no migration, SQL import, asset build or data
+backfill.
+
 ## Money Transfer
 
 Deploy the Accounting service, routes, request and Blade views together.

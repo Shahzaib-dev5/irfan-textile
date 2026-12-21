@@ -2,7 +2,7 @@ export function salesForm(initial = [], sources = [], positions = [], itemUrl = 
     return {
         lines: [], sources, positions, itemUrl, warehouseId, results: [], query: '', searchError: '', serial: 0, searchSequence: 0,
         init() { this.lines = (initial.length ? initial : [{}]).map(row => this.normalize(row)); },
-        normalize(row) { return {key: ++this.serial, item_id:'', unit_id:'', quantity:'', unit_price:'', discount_amount:'0', sales_order_line_id:'', stock_position_id:'', base_quantity:'', sales_dispatch_line_id:'', warehouse_location_id:'', lot_number:'', condition_code:'quarantine', sales_invoice_dispatch_match_id:'', sales_return_line_id:'', credited_base_quantity:'0', net_amount:'', ...row}; },
+        normalize(row) { return {key: ++this.serial, item_id:'', unit_id:'', quantity:'', unit_price:'', discount_amount:'0', sales_order_line_id:'', stock_position_id:'', base_quantity:'', sales_dispatch_line_id:'', warehouse_location_id:'', lot_number:'', condition_code:'quarantine', sales_invoice_dispatch_match_id:'', sales_return_line_id:'', credited_base_quantity:'0', net_amount:'', description:'', ...row}; },
         add() { this.lines.push(this.normalize({})); },
         remove(key) { if(this.lines.length > 1) this.lines = this.lines.filter(row => row.key !== key); },
         async search() {
@@ -33,6 +33,19 @@ export function salesForm(initial = [], sources = [], positions = [], itemUrl = 
                 if (row.stock_position_id && !this.positionsFor(row).some(position => String(position.id) === String(row.stock_position_id))) row.stock_position_id = '';
             }
         },
-        estimate(row) { const q=Number(row.quantity), p=Number(row.unit_price), d=Number(row.discount_amount); return Number.isFinite(q*p-d) ? Math.max(0,q*p-d).toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2}) : '0.00'; }
+        lineAmount(row) {
+            const quantity = Number(directDispatch ? row.base_quantity : row.quantity);
+            const amount = quantity * Number(row.unit_price) - Number(row.discount_amount);
+            return Number.isFinite(amount) ? Math.max(0, amount) : 0;
+        },
+        formatAmount(amount) {
+            return amount.toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        },
+        estimate(row) {
+            return this.formatAmount(this.lineAmount(row));
+        },
+        estimatedTotal() {
+            return this.formatAmount(this.lines.reduce((total, row) => total + this.lineAmount(row), 0));
+        }
     };
 }

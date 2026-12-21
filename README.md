@@ -1,5 +1,18 @@
 # Textile Manufacturing ERP
 
+On **Inventory → Availability**, use **Download stock PDF** or **Print report**
+to export the filtered stock list. The screen and report omit zero-on-hand rows.
+
+On **Inventory → Physical suit stock**, select **Download stock PDF** to export
+available ready suits by article and warehouse, or **Print stock report** to
+open the PDF for printing. The A4 report repeats the company profile and table
+headings on every page.
+
+Open **Sales → Warehouse sales → New warehouse sale** to confirm a stock
+dispatch and create its linked sales invoice in one step.
+The list links to dispatches and their invoice PDFs and provides
+editing and reversal actions. [Warehouse sales workflow](docs/SALES.md#warehouse-sales-list-and-corrections)
+
 Upload the company logo in **Company settings**. The dashboard, sign-in page,
 browser tab and PDFs use that upload. [Company logo deployment](docs/DEPLOYMENT.md#company-logo-and-favicon)
 

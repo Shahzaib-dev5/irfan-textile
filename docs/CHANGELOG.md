@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-18 - Inventory availability export
+
+- Added branded A4 PDF download and print options to Inventory availability.
+- Hid zero-on-hand stock positions and summary entries from the availability
+  screen and report.
+
+## 2026-12-18 - Ready suit availability PDF
+
+- Added A4 stock availability download and print options to Physical suit
+  stock. The report repeats company details and column headings on
+  continuation pages.
+
+## 2026-12-18 - Warehouse sales workspace
+
+- Redesigned warehouse sale entry with automatic customer loading, stock line
+  totals, and a link to the searchable warehouse sales list.
+- Added draft editing and cancellation, plus authorized reversal and replacement
+  for eligible confirmed sales.
+
+## 2026-12-18 - Warehouse sale invoices
+
+- **Sell warehouse stock** and **Direct dispatch** post a linked invoice on
+  confirmation, then return to the warehouse sales list, including when
+  confirming a saved draft.
+
 ## 2026-12-17 - Multiple ready suit items
 
 - Added **Add line** to ready suit entry so multiple opening or newly made suit

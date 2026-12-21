@@ -156,6 +156,30 @@ class StockLedger
         return InventoryValueEntry::create(['document_id' => $document->id, 'sequence' => 1 + (int) InventoryValueEntry::where('document_id', $document->id)->max('sequence'), 'stock_cost_layer_id' => $layer->id, 'inventory_layer_allocation_id' => $allocation?->id, 'amount_pkr' => $amount, 'value_reason' => $reason, 'reversal_of_value_entry_id' => $original]);
     }
 
+    public function reverseMovements(int $actor, Document $original, Document $reversal): array
+    {
+        $movements = [];
+        $allocations = [];
+        // Reverse in descending movement order so destination layers are checked before source restoration.
+        foreach ($original->movements()->orderByDesc('sequence')->get() as $movement) {
+            $inverse = $this->movement($actor, $reversal, $movement->stock_position_id, D::negative($movement->quantity_delta), 'reversal', $movement->id);
+            $movements[$movement->id] = $inverse;
+            foreach ($movement->allocations as $allocation) {
+                $layer = StockCostLayer::lockForUpdate()->findOrFail($allocation->stock_cost_layer_id);
+                $allocations[$allocation->id] = $this->allocate($inverse, $layer, D::negative($allocation->quantity_delta));
+            }
+        }
+        foreach (InventoryValueEntry::where('document_id', $original->id)->orderBy('sequence')->get() as $value) {
+            $allocation = $allocations[$value->inventory_layer_allocation_id] ?? null;
+            if (! $allocation) {
+                InventoryGuard::fail('Original cost entry has no reversible quantity allocation.');
+            }
+            $this->value($reversal, StockCostLayer::findOrFail($value->stock_cost_layer_id), $allocation, D::negative($value->amount_pkr, 4), 'reversal', $value->id);
+        }
+
+        return [$movements, $allocations];
+    }
+
     public function receipt(Document $document, StockMovement $movement, string $quantity, string $amount, ?string $fifoDate = null): StockCostLayer
     {
         $layer = StockCostLayer::create(['stock_position_id' => $movement->stock_position_id, 'receipt_stock_movement_id' => $movement->id, 'fifo_date' => $fifoDate ?? $document->document_date->format('Y-m-d'), 'remaining_quantity' => '0']);

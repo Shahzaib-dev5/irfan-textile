@@ -47,9 +47,13 @@ class SalesWorkspaceTest extends TestCase
         $order = $this->salesOrder('40');
         $this->fixture('show', $this->get(route('sales.show', $order))->assertOk()->assertSee('Reserve actual stock'));
         $this->fixture('dispatch', $this->get(route('sales.create', ['kind' => 'dispatch', 'customer' => $this->customer->id]))->assertOk()
-            ->assertSee('Choose actual stock lot')->assertDontSee('Search by lot number, SKU or warehouse code'));
+            ->assertSee('Choose actual stock lot')->assertDontSee('Search by lot number, SKU or warehouse code')
+            ->assertDontSee('Confirm dispatch and create invoice'));
+        $this->fixture('warehouse-customer', $this->get(route('sales.create', ['kind' => 'dispatch', 'direct' => 1]))->assertOk()
+            ->assertDontSee('Load customer sources'));
         $this->fixture('direct-dispatch', $this->get(route('sales.create', ['kind' => 'dispatch', 'customer' => $this->customer->id, 'direct' => 1]))->assertOk()
-            ->assertSee('Search by SKU or item name')->assertSee('Search by lot number, SKU or warehouse code'));
+            ->assertSee('Search by SKU or item name')->assertSee('Search by lot number, SKU or warehouse code')
+            ->assertSee('Confirm dispatch and create invoice'));
         $data = $this->dispatchData($order);
         $data['intent'] = 'confirm';
         $this->post(route('sales.store'), $data)->assertRedirect()->assertSessionHasNoErrors();
@@ -90,7 +94,7 @@ class SalesWorkspaceTest extends TestCase
         $this->post('/login', ['email' => $u->email, 'password' => 'password'])->assertRedirect(route('sales.overview'));
         $this->get('/dashboard')->assertOk()->assertSee('Wholesale sales')->assertDontSee('href="'.route('purchasing.overview').'"', false);
         $this->actingAs($u);
-        $this->get('/sales')->assertOk()->assertDontSee('href="'.route('production.overview').'"', false);
+        $this->get(route('sales.index'))->assertOk()->assertDontSee('href="'.route('production.overview').'"', false);
         foreach (['/purchasing', '/processing', '/production', '/finished-goods', '/identity/users', '/company/settings'] as $url) {
             $r = $this->get($url);
             $this->assertContains($r->status(), [403, 404]);
@@ -101,6 +105,21 @@ class SalesWorkspaceTest extends TestCase
         $this->put(route('customer.update', $this->customer->party), $data)->assertForbidden();
         $this->assertSame('1000000.0000', $this->customer->customerProfile->fresh()->credit_limit);
         $this->sales->confirm($u->id, $this->salesData('order', [['item_id' => $this->variant->item_id, 'quantity' => '1', 'unit_price' => '100']]));
+
+        $dispatch = $this->salesData('dispatch', [[
+            'item_id' => $this->variant->item_id,
+            'stock_position_id' => $this->sellPosition,
+            'base_quantity' => '1',
+            'unit_price' => '100',
+        ]]) + ['direct_dispatch' => '1', 'intent' => 'confirm'];
+        $this->post(route('sales.store'), $dispatch)->assertForbidden();
+        $this->assertDatabaseCount('sales_invoices', 0);
+
+        $u->warehouses()->attach($this->destination->warehouse_id);
+        $response = $this->post(route('sales.store'), $dispatch)->assertSessionHasNoErrors();
+        $invoice = SalesInvoice::sole()->document;
+        $response->assertRedirect(route('sales.warehouse-sales.index'));
+        $this->get(route('sales.show', $invoice))->assertOk();
     }
 
     public function test_backend_policies_prevent_read_only_posting_cross_module_documents_and_supplier_only_roles(): void

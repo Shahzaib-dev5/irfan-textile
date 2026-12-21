@@ -44,6 +44,7 @@ use App\Modules\Purchasing\Services\PurchaseDocuments;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Ramsey\Uuid\Uuid;
 
 /** Sales owns commercial caps; Inventory owns all physical/FIFO posting primitives. */
 class SalesService
@@ -222,148 +223,151 @@ class SalesService
 
     public function save(int $actor, array $input): Document
     {
-        return $this->transaction($actor, 'sales.documents.manage', function () use ($actor, $input) {
-            $data = validator($input, self::rules())->validate();
-            if (! empty($data['direct_dispatch']) && $data['kind'] !== 'dispatch') {
-                G::fail('Direct dispatch mode is only available for dispatch notes.');
-            }
-            $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
-            if ($existing = Document::where('idempotency_key', $data['idempotency_key'])->first()) {
-                $this->kind($existing);
-                WarehouseAccess::assertDocument($actor, $existing);
-                if ((AuditEvent::where('document_id', $existing->id)->where('action', 'sales_draft_created')->first()?->after_json['input_hash'] ?? null) !== $hash) {
-                    G::fail('Creation key was reused with different data.');
-                }
+        return $this->transaction($actor, 'sales.documents.manage', fn () => $this->saveDraft($actor, $input));
+    }
 
-                return $existing;
+    private function saveDraft(int $actor, array $input): Document
+    {
+        $data = validator($input, self::rules())->validate();
+        if (! empty($data['direct_dispatch']) && $data['kind'] !== 'dispatch') {
+            G::fail('Direct dispatch mode is only available for dispatch notes.');
+        }
+        $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
+        if ($existing = Document::where('idempotency_key', $data['idempotency_key'])->first()) {
+            $this->kind($existing);
+            WarehouseAccess::assertDocument($actor, $existing);
+            if ((AuditEvent::where('document_id', $existing->id)->where('action', 'sales_draft_created')->first()?->after_json['input_hash'] ?? null) !== $hash) {
+                G::fail('Creation key was reused with different data.');
             }
-            [$year,$period] = $this->documents->calendar($data['document_date']);
-            $customer = $this->customer($data['customer_party_role_id']);
-            $termId = $data['payment_term_id'] ?? $customer->customerProfile->payment_term_id;
-            $term = $termId ? PaymentTerm::where('is_active', true)->findOrFail($termId) : null;
-            if (($data['kind'] === 'return' || ($data['kind'] === 'dispatch' && ! empty($data['warehouse_id']))) && ! Warehouse::whereKey($data['warehouse_id'])->where('is_active', true)->exists()) {
-                G::fail('Choose an active warehouse.');
-            }
-            $type = DocumentType::where('code', self::TYPES[$data['kind']])->where('is_active', true)->firstOrFail();
-            $doc = Document::create(['document_type_id' => $type->id, 'document_date' => $data['document_date'], 'financial_year_id' => $year->id, 'accounting_period_id' => $period->id, 'created_by' => $actor, 'idempotency_key' => $data['idempotency_key'], 'status' => 'draft', 'lock_version' => 0]);
-            $common = ['document_id' => $doc->id, 'customer_party_role_id' => $customer->id];
-            $address = $data['ship_to_snapshot'] ?? $customer->party->legal_name;
-            if (! empty($data['ship_to_address_id'])) {
-                $a = PartyAddress::where('party_id', $customer->party_id)->where('is_active', true)->findOrFail($data['ship_to_address_id']);
-                $address = implode(', ', array_filter([$customer->party->legal_name, $a->address_line_1, $a->address_line_2, $a->city, $a->country_code]));
-            }
-            $notes = $data['notes'] ?? null;
-            switch ($data['kind']) {
-                case 'order':
-                    SalesOrder::create($common + ['payment_term_id' => $term?->id, 'customer_reference' => $data['customer_reference'] ?? null, 'required_on' => $data['required_on'] ?? null, 'ship_to_address_id' => $data['ship_to_address_id'] ?? null, 'ship_to_snapshot' => $address, 'notes' => $notes]);
-                    foreach ($data['lines'] as $i => $row) {
+
+            return $existing;
+        }
+        [$year,$period] = $this->documents->calendar($data['document_date']);
+        $customer = $this->customer($data['customer_party_role_id']);
+        $termId = $data['payment_term_id'] ?? $customer->customerProfile->payment_term_id;
+        $term = $termId ? PaymentTerm::where('is_active', true)->findOrFail($termId) : null;
+        if (($data['kind'] === 'return' || ($data['kind'] === 'dispatch' && ! empty($data['warehouse_id']))) && ! Warehouse::whereKey($data['warehouse_id'])->where('is_active', true)->exists()) {
+            G::fail('Choose an active warehouse.');
+        }
+        $type = DocumentType::where('code', self::TYPES[$data['kind']])->where('is_active', true)->firstOrFail();
+        $doc = Document::create(['document_type_id' => $type->id, 'document_date' => $data['document_date'], 'financial_year_id' => $year->id, 'accounting_period_id' => $period->id, 'created_by' => $actor, 'idempotency_key' => $data['idempotency_key'], 'status' => 'draft', 'lock_version' => 0]);
+        $common = ['document_id' => $doc->id, 'customer_party_role_id' => $customer->id];
+        $address = $data['ship_to_snapshot'] ?? $customer->party->legal_name;
+        if (! empty($data['ship_to_address_id'])) {
+            $a = PartyAddress::where('party_id', $customer->party_id)->where('is_active', true)->findOrFail($data['ship_to_address_id']);
+            $address = implode(', ', array_filter([$customer->party->legal_name, $a->address_line_1, $a->address_line_2, $a->city, $a->country_code]));
+        }
+        $notes = $data['notes'] ?? null;
+        switch ($data['kind']) {
+            case 'order':
+                SalesOrder::create($common + ['payment_term_id' => $term?->id, 'customer_reference' => $data['customer_reference'] ?? null, 'required_on' => $data['required_on'] ?? null, 'ship_to_address_id' => $data['ship_to_address_id'] ?? null, 'ship_to_snapshot' => $address, 'notes' => $notes]);
+                foreach ($data['lines'] as $i => $row) {
+                    $item = Item::with('baseUnit', 'variant')->findOrFail($row['item_id'] ?? 0);
+                    if (! $item->is_active || ! $item->is_stocked || $item->item_type !== 'finished' || ! $item->baseUnit->is_active || ! in_array($item->baseUnit->code, ['SUIT', 'PACK']) || ($item->baseUnit->code === 'SUIT' && (! $item->variant || ! $item->variant->is_active))) {
+                        G::fail('Wholesale items must be active finished SUIT variants or PACK SKUs.');
+                    }
+                    $unit = Unit::where('is_active', true)->findOrFail($row['unit_id'] ?? $item->base_unit_id);
+                    $factor = $unit->id === $item->base_unit_id ? '1' : $item->conversions()->where('unit_id', $unit->id)->value('factor_to_base');
+                    if (! $factor || $unit->dimension !== $item->baseUnit->dimension || bccomp($factor, bcadd($factor, '0', 0), 10) || bccomp($factor, '1', 10) < 0 || ($item->baseUnit->code === 'PACK' && $unit->id !== $item->base_unit_id) || ($unit->id !== $item->base_unit_id && $unit->code !== 'SET')) {
+                        G::fail('Invalid sales unit conversion. PACK and SUIT are separate products.');
+                    }
+                    if (bccomp($factor, bcadd($factor, '0', 8), 10)) {
+                        G::fail('Sales conversion exceeds eight decimal places.');
+                    }
+                    $qty = D::input($row['quantity'] ?? '0');
+                    $base = bcmul($qty, $factor, 6);
+                    if (bccomp($qty, '0', 6) <= 0 || bccomp($qty, bcadd($qty, '0', $unit->decimal_places), 6) || bccomp(bcmul($qty, $factor, 16), $base, 16) || bccomp($base, bcadd($base, '0', 0), 6) || bccomp($base, '99999999999999.999999', 6) > 0) {
+                        G::fail('Sales quantities must represent whole finished suits or packs.');
+                    }
+                    $price = D::input($row['unit_price'] ?? '0', 8);
+                    $discount = D::input($row['discount_amount'] ?? '0', 4);
+                    if (bccomp($discount, D::round(bcmul($qty, $price, 14)), 4) > 0) {
+                        G::fail('Discount cannot exceed the line value.');
+                    }
+                    SalesOrderLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'item_id' => $item->id, 'description' => $row['description'] ?? $item->name, 'unit_id' => $unit->id, 'quantity' => $qty, 'base_quantity' => $base, 'conversion_factor' => $factor, 'unit_price' => $price, 'discount_amount' => $discount, 'required_on' => $data['required_on'] ?? null]);
+                }
+                break;
+            case 'dispatch':
+                SalesDispatch::create($common + ['warehouse_id' => $data['warehouse_id'] ?? null, 'dispatched_at' => $data['document_date'].' 12:00:00', 'carrier' => $data['carrier'] ?? null, 'tracking_reference' => $data['tracking_reference'] ?? null, 'ship_to_snapshot' => $address, 'notes' => $notes]);
+                foreach ($data['lines'] as $i => $row) {
+                    if (! empty($data['direct_dispatch'])) {
                         $item = Item::with('baseUnit', 'variant')->findOrFail($row['item_id'] ?? 0);
                         if (! $item->is_active || ! $item->is_stocked || $item->item_type !== 'finished' || ! $item->baseUnit->is_active || ! in_array($item->baseUnit->code, ['SUIT', 'PACK']) || ($item->baseUnit->code === 'SUIT' && (! $item->variant || ! $item->variant->is_active))) {
-                            G::fail('Wholesale items must be active finished SUIT variants or PACK SKUs.');
-                        }
-                        $unit = Unit::where('is_active', true)->findOrFail($row['unit_id'] ?? $item->base_unit_id);
-                        $factor = $unit->id === $item->base_unit_id ? '1' : $item->conversions()->where('unit_id', $unit->id)->value('factor_to_base');
-                        if (! $factor || $unit->dimension !== $item->baseUnit->dimension || bccomp($factor, bcadd($factor, '0', 0), 10) || bccomp($factor, '1', 10) < 0 || ($item->baseUnit->code === 'PACK' && $unit->id !== $item->base_unit_id) || ($unit->id !== $item->base_unit_id && $unit->code !== 'SET')) {
-                            G::fail('Invalid sales unit conversion. PACK and SUIT are separate products.');
-                        }
-                        if (bccomp($factor, bcadd($factor, '0', 8), 10)) {
-                            G::fail('Sales conversion exceeds eight decimal places.');
-                        }
-                        $qty = D::input($row['quantity'] ?? '0');
-                        $base = bcmul($qty, $factor, 6);
-                        if (bccomp($qty, '0', 6) <= 0 || bccomp($qty, bcadd($qty, '0', $unit->decimal_places), 6) || bccomp(bcmul($qty, $factor, 16), $base, 16) || bccomp($base, bcadd($base, '0', 0), 6) || bccomp($base, '99999999999999.999999', 6) > 0) {
-                            G::fail('Sales quantities must represent whole finished suits or packs.');
+                            G::fail('Direct dispatch requires an active finished SUIT variant or PACK SKU.');
                         }
                         $price = D::input($row['unit_price'] ?? '0', 8);
                         $discount = D::input($row['discount_amount'] ?? '0', 4);
-                        if (bccomp($discount, D::round(bcmul($qty, $price, 14)), 4) > 0) {
-                            G::fail('Discount cannot exceed the line value.');
+                        $gross = D::round(bcmul(D::input($row['base_quantity'] ?? '0'), $price, 14));
+                        if (bccomp($discount, $gross, 4) > 0) {
+                            G::fail('Discount cannot exceed the direct dispatch line value.');
                         }
-                        SalesOrderLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'item_id' => $item->id, 'description' => $row['description'] ?? $item->name, 'unit_id' => $unit->id, 'quantity' => $qty, 'base_quantity' => $base, 'conversion_factor' => $factor, 'unit_price' => $price, 'discount_amount' => $discount, 'required_on' => $data['required_on'] ?? null]);
+                        $orderLineId = null;
+                        $description = $row['description'] ?? $item->name;
+                        $direct = ['direct_item_id' => $item->id, 'direct_unit_price' => $price, 'direct_discount_amount' => $discount];
+                    } else {
+                        $order = $this->orderLine($row['sales_order_line_id'] ?? 0, $customer->id, $data['document_date']);
+                        $orderLineId = $order->id;
+                        $description = $order->description;
+                        $direct = ['direct_item_id' => null, 'direct_unit_price' => null, 'direct_discount_amount' => null];
                     }
-                    break;
-                case 'dispatch':
-                    SalesDispatch::create($common + ['warehouse_id' => $data['warehouse_id'] ?? null, 'dispatched_at' => $data['document_date'].' 12:00:00', 'carrier' => $data['carrier'] ?? null, 'tracking_reference' => $data['tracking_reference'] ?? null, 'ship_to_snapshot' => $address, 'notes' => $notes]);
-                    foreach ($data['lines'] as $i => $row) {
-                        if (! empty($data['direct_dispatch'])) {
-                            $item = Item::with('baseUnit', 'variant')->findOrFail($row['item_id'] ?? 0);
-                            if (! $item->is_active || ! $item->is_stocked || $item->item_type !== 'finished' || ! $item->baseUnit->is_active || ! in_array($item->baseUnit->code, ['SUIT', 'PACK']) || ($item->baseUnit->code === 'SUIT' && (! $item->variant || ! $item->variant->is_active))) {
-                                G::fail('Direct dispatch requires an active finished SUIT variant or PACK SKU.');
-                            }
-                            $price = D::input($row['unit_price'] ?? '0', 8);
-                            $discount = D::input($row['discount_amount'] ?? '0', 4);
-                            $gross = D::round(bcmul(D::input($row['base_quantity'] ?? '0'), $price, 14));
-                            if (bccomp($discount, $gross, 4) > 0) {
-                                G::fail('Discount cannot exceed the direct dispatch line value.');
-                            }
-                            $orderLineId = null;
-                            $description = $row['description'] ?? $item->name;
-                            $direct = ['direct_item_id' => $item->id, 'direct_unit_price' => $price, 'direct_discount_amount' => $discount];
-                        } else {
-                            $order = $this->orderLine($row['sales_order_line_id'] ?? 0, $customer->id, $data['document_date']);
-                            $orderLineId = $order->id;
-                            $description = $order->description;
-                            $direct = ['direct_item_id' => null, 'direct_unit_price' => null, 'direct_discount_amount' => null];
-                        }
-                        SalesDispatchLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'sales_order_line_id' => $orderLineId, 'stock_position_id' => $row['stock_position_id'] ?? 0, 'base_quantity' => D::input($row['base_quantity'] ?? '0'), 'net_revenue_amount' => 0, 'revenue_account_id' => $this->account('sales_revenue'), 'description' => $description] + $direct);
+                    SalesDispatchLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'sales_order_line_id' => $orderLineId, 'stock_position_id' => $row['stock_position_id'] ?? 0, 'base_quantity' => D::input($row['base_quantity'] ?? '0'), 'net_revenue_amount' => 0, 'revenue_account_id' => $this->account('sales_revenue'), 'description' => $description] + $direct);
+                }
+                break;
+            case 'invoice':
+                $due = $data['due_on'] ?? Carbon::parse($data['document_date'])->addDays($term?->due_days ?? 0)->format('Y-m-d');
+                $header = SalesInvoice::create($common + ['payment_term_id' => $term?->id, 'due_on' => $due, 'billing_address_snapshot' => $data['billing_address_snapshot'] ?? $address, 'customer_reference' => $data['customer_reference'] ?? null, 'net_amount' => '0.0001', 'gross_amount' => '0.0001', 'notes' => $notes]);
+                foreach ($data['lines'] as $i => $row) {
+                    $dispatch = $this->dispatchLine($row['sales_dispatch_line_id'] ?? 0, $customer->id, $data['document_date']);
+                    $order = $dispatch->orderLine;
+                    $qty = D::input($row['base_quantity'] ?? '0');
+                    // Invoice measured in the base unit; dispatch determines its exact net value at posting.
+                    $item = $order?->item ?? Item::with('baseUnit')->findOrFail($dispatch->direct_item_id);
+                    $line = SalesInvoiceLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'sales_order_line_id' => $order?->id, 'item_id' => $item->id, 'description' => $order?->description ?? $dispatch->description, 'unit_id' => $item->base_unit_id, 'quantity' => $qty, 'base_quantity' => $qty, 'conversion_factor' => 1, 'unit_price' => 0, 'net_amount' => 0, 'gross_amount' => 0]);
+                    SalesInvoiceDispatchMatch::create(['sales_invoice_line_id' => $line->id, 'sales_dispatch_line_id' => $dispatch->id, 'matched_base_quantity' => $qty, 'net_amount' => 0]);
+                }
+                $this->priceInvoice($doc, $header, $customer);
+                break;
+            case 'return':
+                SalesReturn::create($common + ['warehouse_id' => $data['warehouse_id'], 'received_at' => $data['document_date'].' 12:00:00', 'reason' => $data['reason']]);
+                foreach ($data['lines'] as $i => $row) {
+                    $dispatch = $this->dispatchLine($row['sales_dispatch_line_id'] ?? 0, $customer->id, $data['document_date']);
+                    $location = WarehouseLocation::with('warehouse')->findOrFail($row['warehouse_location_id'] ?? 0);
+                    $condition = $row['condition_code'] ?? 'quarantine';
+                    $main = $location->code === 'MAIN';
+                    if (! $location->is_active || ! $location->warehouse->is_active || $location->warehouse_id !== (int) $data['warehouse_id'] || ! in_array($location->location_type, ['internal', 'quarantine']) || ($condition !== 'saleable' && $location->location_type !== 'quarantine' && ! $main) || ($condition === 'saleable' && $location->location_type !== 'internal')) {
+                        G::fail('Choose a warehouse. Unchecked or damaged returns are held until inspection.');
                     }
-                    break;
-                case 'invoice':
-                    $due = $data['due_on'] ?? Carbon::parse($data['document_date'])->addDays($term?->due_days ?? 0)->format('Y-m-d');
-                    $header = SalesInvoice::create($common + ['payment_term_id' => $term?->id, 'due_on' => $due, 'billing_address_snapshot' => $data['billing_address_snapshot'] ?? $address, 'customer_reference' => $data['customer_reference'] ?? null, 'net_amount' => '0.0001', 'gross_amount' => '0.0001', 'notes' => $notes]);
-                    foreach ($data['lines'] as $i => $row) {
-                        $dispatch = $this->dispatchLine($row['sales_dispatch_line_id'] ?? 0, $customer->id, $data['document_date']);
-                        $order = $dispatch->orderLine;
-                        $qty = D::input($row['base_quantity'] ?? '0');
-                        // Invoice measured in the base unit; dispatch determines its exact net value at posting.
-                        $item = $order?->item ?? Item::with('baseUnit')->findOrFail($dispatch->direct_item_id);
-                        $line = SalesInvoiceLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'sales_order_line_id' => $order?->id, 'item_id' => $item->id, 'description' => $order?->description ?? $dispatch->description, 'unit_id' => $item->base_unit_id, 'quantity' => $qty, 'base_quantity' => $qty, 'conversion_factor' => 1, 'unit_price' => 0, 'net_amount' => 0, 'gross_amount' => 0]);
-                        SalesInvoiceDispatchMatch::create(['sales_invoice_line_id' => $line->id, 'sales_dispatch_line_id' => $dispatch->id, 'matched_base_quantity' => $qty, 'net_amount' => 0]);
+                    $lotNo = $row['lot_number'] ?? '';
+                    if (! $lotNo || StockLot::where('item_id', $this->dispatchItemId($dispatch))->where('lot_number', $lotNo)->exists()) {
+                        G::fail('Enter a new, unique return lot number.');
                     }
-                    $this->priceInvoice($doc, $header, $customer);
-                    break;
-                case 'return':
-                    SalesReturn::create($common + ['warehouse_id' => $data['warehouse_id'], 'received_at' => $data['document_date'].' 12:00:00', 'reason' => $data['reason']]);
-                    foreach ($data['lines'] as $i => $row) {
-                        $dispatch = $this->dispatchLine($row['sales_dispatch_line_id'] ?? 0, $customer->id, $data['document_date']);
-                        $location = WarehouseLocation::with('warehouse')->findOrFail($row['warehouse_location_id'] ?? 0);
-                        $condition = $row['condition_code'] ?? 'quarantine';
-                        $main = $location->code === 'MAIN';
-                        if (! $location->is_active || ! $location->warehouse->is_active || $location->warehouse_id !== (int) $data['warehouse_id'] || ! in_array($location->location_type, ['internal', 'quarantine']) || ($condition !== 'saleable' && $location->location_type !== 'quarantine' && ! $main) || ($condition === 'saleable' && $location->location_type !== 'internal')) {
-                            G::fail('Choose a warehouse. Unchecked or damaged returns are held until inspection.');
-                        }
-                        $lotNo = $row['lot_number'] ?? '';
-                        if (! $lotNo || StockLot::where('item_id', $this->dispatchItemId($dispatch))->where('lot_number', $lotNo)->exists()) {
-                            G::fail('Enter a new, unique return lot number.');
-                        }
-                        $lot = StockLot::create(['item_id' => $this->dispatchItemId($dispatch), 'lot_number' => $lotNo, 'origin_document_id' => $doc->id, 'quality_status' => $condition === 'saleable' ? 'released' : 'held', 'external_lot_reference' => 'Returned from '.$dispatch->position->lot->lot_number]);
-                        $position = StockPosition::create(['stock_lot_id' => $lot->id, 'warehouse_location_id' => $location->id]);
-                        StockBalance::create(['stock_position_id' => $position->id, 'on_hand_quantity' => 0, 'reserved_quantity' => 0]);
-                        SalesReturnLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'sales_dispatch_line_id' => $dispatch->id, 'stock_position_id' => $position->id, 'base_quantity' => D::input($row['base_quantity'] ?? '0'), 'condition_code' => $condition, 'reason' => $data['reason']]);
+                    $lot = StockLot::create(['item_id' => $this->dispatchItemId($dispatch), 'lot_number' => $lotNo, 'origin_document_id' => $doc->id, 'quality_status' => $condition === 'saleable' ? 'released' : 'held', 'external_lot_reference' => 'Returned from '.$dispatch->position->lot->lot_number]);
+                    $position = StockPosition::create(['stock_lot_id' => $lot->id, 'warehouse_location_id' => $location->id]);
+                    StockBalance::create(['stock_position_id' => $position->id, 'on_hand_quantity' => 0, 'reserved_quantity' => 0]);
+                    SalesReturnLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'sales_dispatch_line_id' => $dispatch->id, 'stock_position_id' => $position->id, 'base_quantity' => D::input($row['base_quantity'] ?? '0'), 'condition_code' => $condition, 'reason' => $data['reason']]);
+                }
+                break;
+            case 'credit':
+                $invoice = SalesInvoice::with('document')->lockForUpdate()->findOrFail($data['sales_invoice_id']);
+                if ($invoice->customer_party_role_id !== $customer->id || $invoice->document->status !== 'posted' || $invoice->document->document_date->format('Y-m-d') > $data['document_date']) {
+                    G::fail('Choose this customer’s confirmed invoice.');
+                }
+                $header = SalesCreditNote::create(['document_id' => $doc->id, 'sales_invoice_id' => $invoice->document_id, 'credit_kind' => $data['credit_kind'], 'reason' => $data['reason'], 'net_amount' => '0.0001', 'gross_amount' => '0.0001']);
+                foreach ($data['lines'] as $i => $row) {
+                    $match = SalesInvoiceDispatchMatch::with('line')->findOrFail($row['sales_invoice_dispatch_match_id'] ?? 0);
+                    if ($match->line->document_id !== $invoice->document_id) {
+                        G::fail('Credit lines must match the selected invoice.');
                     }
-                    break;
-                case 'credit':
-                    $invoice = SalesInvoice::with('document')->lockForUpdate()->findOrFail($data['sales_invoice_id']);
-                    if ($invoice->customer_party_role_id !== $customer->id || $invoice->document->status !== 'posted' || $invoice->document->document_date->format('Y-m-d') > $data['document_date']) {
-                        G::fail('Choose this customer’s confirmed invoice.');
-                    }
-                    $header = SalesCreditNote::create(['document_id' => $doc->id, 'sales_invoice_id' => $invoice->document_id, 'credit_kind' => $data['credit_kind'], 'reason' => $data['reason'], 'net_amount' => '0.0001', 'gross_amount' => '0.0001']);
-                    foreach ($data['lines'] as $i => $row) {
-                        $match = SalesInvoiceDispatchMatch::with('line')->findOrFail($row['sales_invoice_dispatch_match_id'] ?? 0);
-                        if ($match->line->document_id !== $invoice->document_id) {
-                            G::fail('Credit lines must match the selected invoice.');
-                        }
-                        SalesCreditNoteLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'sales_invoice_line_id' => $match->sales_invoice_line_id, 'sales_invoice_dispatch_match_id' => $match->id, 'sales_return_line_id' => $row['sales_return_line_id'] ?? null, 'credited_base_quantity' => D::input($row['credited_base_quantity'] ?? '0'), 'net_amount' => D::input($row['net_amount'] ?? '0', 4), 'gross_amount' => D::input($row['net_amount'] ?? '0', 4), 'description' => $row['description'] ?? $data['reason']]);
-                    }
-                    $this->validateCredits($header, $data['document_date']);
-                    break;
-            }
-            WarehouseAccess::assertDocument($actor, $doc);
-            $this->audit->record('documents', $doc->id, 'sales_draft_created', null, ['input_hash' => $hash, 'payload_hash' => $this->hash($doc)], $actor, $doc->id);
-            $this->documents->event($doc, 'created', $actor, $doc->idempotency_key, null, 'draft');
+                    SalesCreditNoteLine::create(['document_id' => $doc->id, 'line_no' => $i + 1, 'sales_invoice_line_id' => $match->sales_invoice_line_id, 'sales_invoice_dispatch_match_id' => $match->id, 'sales_return_line_id' => $row['sales_return_line_id'] ?? null, 'credited_base_quantity' => D::input($row['credited_base_quantity'] ?? '0'), 'net_amount' => D::input($row['net_amount'] ?? '0', 4), 'gross_amount' => D::input($row['net_amount'] ?? '0', 4), 'description' => $row['description'] ?? $data['reason']]);
+                }
+                $this->validateCredits($header, $data['document_date']);
+                break;
+        }
+        WarehouseAccess::assertDocument($actor, $doc);
+        $this->audit->record('documents', $doc->id, 'sales_draft_created', null, ['input_hash' => $hash, 'payload_hash' => $this->hash($doc)], $actor, $doc->id);
+        $this->documents->event($doc, 'created', $actor, $doc->idempotency_key, null, 'draft');
 
-            return $doc->fresh();
-        });
+        return $doc->fresh();
     }
 
     private function hash(Document $doc): string
@@ -442,8 +446,46 @@ class SalesService
             }
             $this->documents->finish($doc, $actor, $key, hex2bin($this->hash($doc)));
 
+            if ($kind === 'dispatch' && $h->lines->every(fn (SalesDispatchLine $line) => $line->sales_order_line_id === null)) {
+                $this->postDirectDispatchInvoice($actor, $doc, $h);
+            }
+
             return $doc->fresh();
         });
+    }
+
+    private function directDispatchInvoiceKey(Document $dispatch): string
+    {
+        return Uuid::uuid5(Uuid::NAMESPACE_URL, 'sales:direct-dispatch-invoice:'.$dispatch->idempotency_key)->toString();
+    }
+
+    public function directDispatchInvoice(Document $dispatch): ?Document
+    {
+        if ($dispatch->status !== 'posted' || $this->kind($dispatch) !== 'dispatch') {
+            return null;
+        }
+
+        return Document::where('idempotency_key', $this->directDispatchInvoiceKey($dispatch))
+            ->where('status', 'posted')
+            ->whereHas('salesInvoice.lines.matches.dispatchLine', fn ($query) => $query->where('sales_dispatch_lines.document_id', $dispatch->id))
+            ->first();
+    }
+
+    private function postDirectDispatchInvoice(int $actor, Document $dispatch, SalesDispatch $header): void
+    {
+        $key = $this->directDispatchInvoiceKey($dispatch);
+        // The dispatch confirmation already authorizes this invoice inside the same transaction.
+        $invoice = $this->saveDraft($actor, [
+            'kind' => 'invoice',
+            'document_date' => $dispatch->document_date->format('Y-m-d'),
+            'idempotency_key' => $key,
+            'customer_party_role_id' => $header->customer_party_role_id,
+            'lines' => $header->lines->map(fn (SalesDispatchLine $line) => [
+                'sales_dispatch_line_id' => $line->id,
+                'base_quantity' => $line->base_quantity,
+            ])->all(),
+        ]);
+        $this->post($actor, $invoice->id, $key, $invoice->lock_version);
     }
 
     private function postDispatch(int $actor, Document $doc, SalesDispatch $header, PartyRole $customer): void

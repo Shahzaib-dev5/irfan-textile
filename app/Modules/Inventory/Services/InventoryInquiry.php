@@ -8,6 +8,7 @@ use App\Models\StockPosition;
 use App\Modules\Core\Services\AuditLogger;
 use App\Modules\Warehouses\Services\WarehouseAccess;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -17,16 +18,73 @@ class InventoryInquiry
 
     public function positions(array $filters = []): LengthAwarePaginator
     {
-        return WarehouseAccess::atLocation(StockPosition::query())->with(['lot.item.baseUnit', 'location.warehouse', 'roll', 'layers'])->select('stock_positions.*')
-            ->when($filters['item_type'] ?? null, fn ($q, $type) => $q->whereHas('lot.item', fn ($q) => $q->where('item_type', $type)))
+        return $this->positionQuery($filters)->with(['lot.item.baseUnit', 'location.warehouse', 'roll', 'layers'])
+            ->selectSub(DB::table('inventory_value_entries as v')->join('stock_cost_layers as c', 'c.id', '=', 'v.stock_cost_layer_id')->selectRaw('COALESCE(SUM(v.amount_pkr),0)')->whereColumn('c.stock_position_id', 'stock_positions.id'), 'carrying_value')
+            ->orderBy('id')->paginate(25)->withQueryString();
+    }
+
+    private function positionQuery(array $filters): Builder
+    {
+        return WarehouseAccess::atLocation(StockPosition::query())->select('stock_positions.*')
             ->selectSub(DB::table('stock_movements')->selectRaw('COALESCE(SUM(quantity_delta),0)')->whereColumn('stock_position_id', 'stock_positions.id'), 'ledger_quantity')
             ->selectSub(DB::table('stock_reservations')->selectRaw('COALESCE(SUM(quantity-fulfilled_quantity-released_quantity),0)')->whereColumn('stock_position_id', 'stock_positions.id'), 'ledger_reserved')
-            ->selectSub(DB::table('inventory_value_entries as v')->join('stock_cost_layers as c', 'c.id', '=', 'v.stock_cost_layer_id')->selectRaw('COALESCE(SUM(v.amount_pkr),0)')->whereColumn('c.stock_position_id', 'stock_positions.id'), 'carrying_value')
+            ->when($filters['item_type'] ?? null, fn ($q, $type) => $q->whereHas('lot.item', fn ($q) => $q->where('item_type', $type)))
             ->when($filters['q'] ?? null, fn ($q, $search) => $q->where(fn ($s) => $s->whereHas('lot', fn ($l) => $l->where('lot_number', 'like', '%'.$search.'%')->orWhereHas('item', fn ($i) => $i->where('sku', 'like', '%'.$search.'%')->orWhere('name', 'like', '%'.$search.'%')))->orWhereHas('roll', fn ($r) => $r->where('roll_number', 'like', '%'.$search.'%'))))
             ->when($filters['warehouse_id'] ?? null, fn ($q, $id) => $q->whereHas('location', fn ($l) => $l->where('warehouse_id', $id)))
             ->when($filters['quality_status'] ?? null, fn ($q, $status) => $q->whereHas('lot', fn ($l) => $l->where('quality_status', $status)))
-            ->when($filters['hide_zero'] ?? false, fn ($q) => $q->having('ledger_quantity', '<>', 0))
-            ->orderBy('id')->paginate(25)->withQueryString();
+            ->when($filters['hide_zero'] ?? false, fn ($q) => $q->having('ledger_quantity', '<>', 0));
+    }
+
+    public function stockReportRows(array $filters): Collection
+    {
+        return $this->positionQuery(['hide_zero' => true] + $filters)
+            ->with(['lot.item.baseUnit', 'location.warehouse', 'location.contractor.role.party', 'roll'])->orderBy('id')->get()
+            ->map(fn (StockPosition $position) => [
+                'sku' => $position->lot->item->displaySku(),
+                'name' => $position->lot->item->name,
+                'lot' => $position->lot->lot_number,
+                'roll' => $position->roll?->roll_number,
+                'warehouse' => $position->location->display_name,
+                'quality' => $position->lot->quality_status,
+                'unit' => $position->lot->item->baseUnit->code,
+                'onHand' => (string) $position->ledger_quantity,
+                'reserved' => (string) $position->ledger_reserved,
+                'available' => bcsub((string) $position->ledger_quantity, (string) $position->ledger_reserved, 6),
+            ]);
+    }
+
+    /** Available ready suits grouped by article and warehouse, using the stock ledger. */
+    public function readySuitAvailability(array $filters, string $date): Collection
+    {
+        return $this->positionQuery($filters)->with(['lot.item', 'location.warehouse'])
+            ->whereHas('lot', fn ($lot) => $lot->where('quality_status', 'released')
+                ->where(fn ($expiry) => $expiry->whereNull('expires_on')->orWhere('expires_on', '>=', $date))
+                ->whereHas('item', fn ($item) => $item->readySuit()))
+            ->whereHas('location', fn ($location) => $location->where('location_type', 'internal')->where('is_active', true)
+                ->whereHas('warehouse', fn ($warehouse) => $warehouse->where('is_active', true)))
+            ->having('ledger_quantity', '>', 0)
+            ->get()
+            ->groupBy(fn (StockPosition $position) => $position->location->warehouse_id.':'.$position->lot->item_id)
+            ->map(function (Collection $positions) {
+                $position = $positions->first();
+                $onHand = '0';
+                $reserved = '0';
+                foreach ($positions as $row) {
+                    $onHand = bcadd($onHand, (string) $row->ledger_quantity, 6);
+                    $reserved = bcadd($reserved, (string) $row->ledger_reserved, 6);
+                }
+
+                return [
+                    'sku' => $position->lot->item->sku,
+                    'name' => $position->lot->item->name,
+                    'warehouse' => $position->location->warehouse->name,
+                    'onHand' => $onHand,
+                    'reserved' => $reserved,
+                    'available' => bcsub($onHand, $reserved, 6),
+                ];
+            })
+            ->filter(fn ($row) => bccomp($row['available'], '0', 6) > 0)
+            ->sortBy(['warehouse', 'sku'])->values();
     }
 
     /** Current filtered stock totals, grouped by ownership/vendor and by suit warehouse. */
@@ -56,15 +114,16 @@ class InventoryInquiry
             ->groupBy('wl.location_type', 'wl.contractor_vendor_party_role_id', 'p.trading_name', 'p.legal_name', 'w.id', 'w.name', 'i.item_type', 'u.code')
             ->orderBy('w.name')->orderBy('u.code')->get();
 
-        $company = $rows->where('location_type', 'internal')->groupBy('unit')->map(fn (Collection $group, $unit) => $this->sumAvailability($group, $unit))->values();
+        $hasStock = fn (array $total) => bccomp($total['on_hand'], '0', 6) !== 0;
+        $company = $rows->where('location_type', 'internal')->groupBy('unit')->map(fn (Collection $group, $unit) => $this->sumAvailability($group, $unit))->filter($hasStock)->values();
         $vendors = $rows->where('location_type', 'contractor')->groupBy(fn ($row) => $row->contractor_vendor_party_role_id.'|'.$row->unit)->map(function (Collection $group) {
             $row = $group->first();
             return $this->sumAvailability($group, $row->unit) + ['vendor_name' => $row->vendor_name];
-        })->values();
+        })->filter($hasStock)->values();
         $suits = $rows->where('location_type', 'internal')->where('item_type', 'finished')->where('unit', 'SUIT')->groupBy(fn ($row) => $row->warehouse_id.'|'.$row->unit)->map(function (Collection $group) {
             $row = $group->first();
             return $this->sumAvailability($group, $row->unit) + ['warehouse_name' => $row->warehouse_name];
-        })->values();
+        })->filter($hasStock)->values();
 
         return compact('company', 'vendors', 'suits');
     }
