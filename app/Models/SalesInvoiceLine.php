@@ -34,6 +34,11 @@ class SalesInvoiceLine extends InventoryDocumentPart
         return $this->belongsTo(Item::class, 'item_id', 'id');
     }
 
+    public function unit(): BelongsTo
+    {
+        return $this->belongsTo(Unit::class);
+    }
+
     protected function casts(): array
     {
         return ['quantity' => 'decimal:6', 'base_quantity' => 'decimal:6', 'net_amount' => 'decimal:4', 'unit_price' => 'decimal:8', 'discount_amount' => 'decimal:4'];

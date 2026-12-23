@@ -45,17 +45,17 @@ class CatalogService
         'stock_lots' => ['item_id'],
     ];
 
-    public function save(string $master, array $input, ?int $id = null, bool $purchaseDefinition = false): Model
+    public function save(string $master, array $input, ?int $id = null, bool $allowMissingComposition = false): Model
     {
         $modelClass = CatalogRegistry::model($master);
 
-        return DB::transaction(function () use ($master, $input, $id, $modelClass, $purchaseDefinition): Model {
+        return DB::transaction(function () use ($master, $input, $id, $modelClass, $allowMissingComposition): Model {
             $this->lockCatalog();
             $record = $id ? $modelClass::query()->lockForUpdate()->findOrFail($id) : new $modelClass;
             $data = validator($input, CatalogRegistry::rules($master, $id))->validate();
             $data = Arr::only($data, [...array_keys(CatalogRegistry::fields($master)), 'fabric']);
             $before = $record->exists ? $record->toArray() : null;
-            $this->validateDomain($master, $record, $data, $purchaseDefinition);
+            $this->validateDomain($master, $record, $data, $allowMissingComposition);
             $fabric = Arr::pull($data, 'fabric', []);
             $record->fill($data)->save();
             app(AuditLogger::class)->record($record->getTable(), $record->getKey(), $before ? 'updated' : 'created', $before, $record->fresh()->toArray());
@@ -122,7 +122,7 @@ class CatalogService
         }
     }
 
-    private function validateDomain(string $master, Model $record, array $data, bool $purchaseDefinition = false): void
+    private function validateDomain(string $master, Model $record, array $data, bool $allowMissingComposition = false): void
     {
         if ($master === 'units') {
             if ($record->exists && ($record->code !== $data['code'] || $record->dimension !== $data['dimension'] || $record->decimal_places !== (int) $data['decimal_places'])) {
@@ -163,7 +163,7 @@ class CatalogService
             if ($isFabric && ((! $meterFabric && ! $pieceFabric) || ! $data['is_stocked'])) {
                 $this->fail('base_unit_id', 'Fabric uses M or whole PCS, SET or THAAN. It must be stock-managed.');
             }
-            if ($isFabric && ! $purchaseDefinition && blank($data['fabric']['composition'] ?? null) && ! $record->textile_definition_id) {
+            if ($isFabric && ! $allowMissingComposition && blank($data['fabric']['composition'] ?? null) && ! $record->textile_definition_id) {
                 $this->fail('fabric.composition', 'Fabric composition is required.');
             }
             if (! $isFabric && collect($data['fabric'] ?? [])->filter(fn ($v) => $v !== null && $v !== '')->isNotEmpty()) {

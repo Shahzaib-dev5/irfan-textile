@@ -1,5 +1,9 @@
 # Textile Manufacturing ERP
 
+Open **Sales → Grey fabric sale invoice** to invoice a grey fabric SKU in
+its Textile Item unit and record any cash receipt against the invoice.
+[Grey fabric sale guide](docs/SALES.md#grey-fabric-sale-invoice)
+
 On **Inventory → Availability**, use **Download stock PDF** or **Print report**
 to export the filtered stock list. The screen and report omit zero-on-hand rows.
 

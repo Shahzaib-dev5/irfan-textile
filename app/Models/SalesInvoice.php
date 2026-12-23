@@ -35,6 +35,6 @@ class SalesInvoice extends InventoryDocumentPart
 
     protected function casts(): array
     {
-        return ['due_on' => 'date', 'is_direct_sale' => 'boolean', 'net_amount' => 'decimal:4', 'gross_amount' => 'decimal:4'];
+        return ['due_on' => 'date', 'is_direct_sale' => 'boolean', 'is_grey_fabric_sale' => 'boolean', 'net_amount' => 'decimal:4', 'gross_amount' => 'decimal:4'];
     }
 }

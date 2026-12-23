@@ -15,10 +15,12 @@ import { packingForm, packRecipe } from './packing';
 import { partySearch } from './party-search';
 
 import { salesForm } from './sales';
+import { directSale } from './direct-sale';
 
 window.Alpine = Alpine;
 Alpine.data('financeGuide', financeGuide);
 Alpine.data('salesForm',salesForm);
+Alpine.data('directSale', directSale);
 Alpine.data('processingDocument', processingDocument);
 Alpine.data('purchasingDocument', purchasingDocument);
 Alpine.data('catalogItem', catalogItem);

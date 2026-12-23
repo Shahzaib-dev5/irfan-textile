@@ -14,6 +14,8 @@ class DirectSaleRequest extends FormRequest
 
     public function rules(): array
     {
+        $greyFabric = $this->route('greyFabric', false) || $this->route('document')?->salesInvoice?->is_grey_fabric_sale;
+
         return [
             'document_date' => 'required|date_format:Y-m-d',
             'idempotency_key' => 'required|uuid',
@@ -28,7 +30,7 @@ class DirectSaleRequest extends FormRequest
             'lines' => 'required|array|min:1|max:100',
             'lines.*' => 'required|array:item_id,quantity,unit_price,discount_type,discount_value',
             'lines.*.item_id' => 'required|integer|exists:items,id',
-            'lines.*.quantity' => 'required|integer|min:1|max:999999999',
+            'lines.*.quantity' => $greyFabric ? 'required|decimal:0,6|gt:0|max:999999999' : 'required|integer|min:1|max:999999999',
             'lines.*.unit_price' => 'required|decimal:0,8|gte:0|lt:10000000000000000',
             'lines.*.discount_type' => 'nullable|in:percent,pkr',
             'lines.*.discount_value' => 'nullable|decimal:0,4|gte:0',

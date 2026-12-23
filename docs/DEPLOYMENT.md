@@ -1,5 +1,14 @@
 # Deployment
 
+## Grey fabric sale invoice
+
+Before deploying the new Sales code, apply Laravel migration
+`2026_12_22_000001_identify_grey_fabric_sales` or import its
+[standalone MySQL SQL](../database/sql/2026_12_22_identify_grey_fabric_sales.sql).
+It adds one classification flag to `sales_invoices` with a zero default for
+existing documents and registers the migration when run manually. Rebuild
+frontend assets and refresh the Blade view cache after deployment.
+
 ## Inventory availability PDF
 
 Deploy the Inventory availability controller, routes, inquiry service, and

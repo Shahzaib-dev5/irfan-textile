@@ -10,6 +10,7 @@ use App\Models\Warehouse;
 use App\Modules\Accounting\Services\FinanceReports;
 use App\Modules\Accounting\Services\FinanceService;
 use App\Modules\Core\Services\TransactionDocument;
+use App\Modules\Inventory\Support\Decimal;
 use Illuminate\Support\Facades\Gate;
 
 class SalesDocument
@@ -41,7 +42,7 @@ class SalesDocument
             } elseif ($kind === 'invoice') {
                 $item = $line->item;
                 $qty = $line->quantity;
-                $unit = $item->baseUnit->code;
+                $unit = $line->unit->code;
                 $reference = $h->is_direct_sale ? 'Direct sale / no stock movement' : $line->matches->map(fn ($m) => $m->dispatchLine->dispatch->document->number)->implode(', ');
                 $money = $line->net_amount;
             } elseif ($kind === 'return') {
@@ -71,7 +72,7 @@ class SalesDocument
             $rows[] = $row;
             $total = bcadd($total, $money ?? '0', 4);
             if ($kind === 'invoice' && $h->is_direct_sale) {
-                $grossTotal = bcadd($grossTotal, bcmul($line->quantity, $line->unit_price, 4), 4);
+                $grossTotal = bcadd($grossTotal, Decimal::round(bcmul($line->quantity, $line->unit_price, 14)), 4);
                 $discountTotal = bcadd($discountTotal, $line->discount_amount, 4);
             }
         }
@@ -111,7 +112,12 @@ class SalesDocument
             $summaryTotals = ['Gross total' => $grossTotal, 'Total discount' => $discountTotal, 'Net invoice total' => $total, 'Amount paid' => $paidAmount, 'Balance remaining' => $outstanding];
         }
 
-        return ['document' => $document, 'module' => 'sales', 'kind' => $kind, 'company' => Company::find(1), 'logo' => app(TransactionDocument::class)->logo(), 'title' => $kind === 'invoice' && $h->is_direct_sale ? 'Sale Invoice' : $document->type->name, 'meta' => $meta, 'columns' => $columns, 'rows' => $rows, 'total' => $kind === 'return' ? null : $total, 'notes' => trim(($h->notes ?? $h->reason ?? '').' | '.$paymentNote.' Tax calculation is not enabled. Physical returns require a separate commercial credit.', ' |'), 'directSaleInvoice' => $kind === 'invoice' && $h->is_direct_sale, 'summaryTotals' => $summaryTotals];
+        $title = $document->type->name;
+        if ($kind === 'invoice' && $h->is_direct_sale) {
+            $title = $h->is_grey_fabric_sale ? 'Grey Fabric Sale Invoice' : 'Sale Invoice';
+        }
+
+        return ['document' => $document, 'module' => 'sales', 'kind' => $kind, 'company' => Company::find(1), 'logo' => app(TransactionDocument::class)->logo(), 'title' => $title, 'meta' => $meta, 'columns' => $columns, 'rows' => $rows, 'total' => $kind === 'return' ? null : $total, 'notes' => trim(($h->notes ?? $h->reason ?? '').' | '.$paymentNote.' Tax calculation is not enabled. Physical returns require a separate commercial credit.', ' |'), 'directSaleInvoice' => $kind === 'invoice' && $h->is_direct_sale, 'summaryTotals' => $summaryTotals];
     }
 
     private function decimal(string $value, bool $price = false): string

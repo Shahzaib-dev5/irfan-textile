@@ -51,7 +51,7 @@ class TransactionListSummary
         'inventory_transfer' => [InventoryTransfer::class, ['lines.source.lot.item.baseUnit', 'lines.source.location.warehouse', 'lines.destination.location.warehouse']],
         'sales_order' => [SalesOrder::class, ['customer.party', 'lines.item', 'lines.unit']],
         'sales_dispatch' => [SalesDispatch::class, ['customer.party', 'lines.position.lot.item.baseUnit', 'lines.orderLine.item.baseUnit', 'lines.directItem.baseUnit']],
-        'sales_invoice' => [SalesInvoice::class, ['customer.party', 'lines.item.baseUnit']],
+        'sales_invoice' => [SalesInvoice::class, ['customer.party', 'lines.item', 'lines.unit']],
         'sales_return' => [SalesReturn::class, ['customer.party', 'lines.position.lot.item.baseUnit']],
         'sales_credit_note' => [SalesCreditNote::class, ['invoice.customer.party', 'lines.match.line.item.baseUnit']],
         'finance_direct_vendor_bill' => [DirectVendorBill::class, ['vendor.party', 'lines']],
@@ -269,7 +269,7 @@ class TransactionListSummary
                 return $this->line($item, $line->base_quantity, $item?->baseUnit?->code, 'Dispatched', $line->position?->lot?->lot_number);
             }), $source->lines->contains(fn ($line) => $line->sales_order_line_id === null)),
             'sales_invoice' => $this->summary($source->customer?->party?->legal_name, $source->lines->map(
-                fn ($line) => $this->line($line->item, $line->base_quantity, $line->item?->baseUnit?->code, 'Invoiced'),
+                fn ($line) => $this->line($line->item, $line->quantity, $line->unit?->code, 'Invoiced'),
             )),
             'sales_return' => $this->summary($source->customer?->party?->legal_name, $source->lines->map(
                 fn ($line) => $this->stockLine($line->position, $line->base_quantity, 'Returned by customer'),

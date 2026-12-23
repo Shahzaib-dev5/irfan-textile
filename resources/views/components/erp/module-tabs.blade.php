@@ -47,7 +47,7 @@ $subtabs = match ($activeModule) {
     'production' => [['Orders / batches', 'production.batches.index', [], 'production.batches.index', 'production.view'], ['Recipes', 'production.boms', [], 'production.boms', 'production.view'], ['Reports', 'production.reports.index', [], 'production.reports.index', 'production.view'], ['WIP progress', 'production.progress', [], 'production.progress', 'production.view']],
     'finished-goods' => [['Packing records', 'finished-goods.index', [], 'finished-goods.index', 'finished-goods.view'], ['Specifications', 'finished-goods.specifications', [], 'finished-goods.specifications', 'finished-goods.view'], ['Batches & costing', 'finished-goods.batches', [], 'finished-goods.batches', 'finished-goods.view'], ['Stock & quality', 'finished-goods.inventory', [], 'finished-goods.inventory', 'finished-goods.view']],
     'sales' => array_merge(
-        [['Direct sale', 'sales.direct-sale.create', [], 'sales.direct-sale.create', 'sales.documents.manage']],
+        [['Direct sale', 'sales.direct-sale.create', [], 'sales.direct-sale.create', 'sales.documents.manage'], ['Grey fabric sale invoice', 'sales.grey-fabric-sale.create', [], 'sales.grey-fabric-sale.create', 'sales.documents.manage']],
         collect(['order' => 'Sale orders', 'dispatch' => 'Sale Dispatch', 'invoice' => 'Sale Invoices', 'return' => 'Sale Returns', 'credit' => 'Returns Credit notes'])->map(fn ($label, $kind) => [$label, 'sales.index', ['kind' => $kind], 'sales.index', 'sales.documents.view'])->values()->all(),
         [['Availability', 'sales.availability', [], 'sales.availability', 'sales.documents.view']]
     ),
@@ -95,7 +95,7 @@ $moduleMenus = [
         ['Stock with vendors', 'processing.custody', [], 'processing.documents.view'], ['Service types', 'processing.services.index', [], 'processing.documents.view'],
     ],
     'sales' => array_merge(
-        [['Direct sale', 'sales.direct-sale.create', [], 'sales.documents.manage']],
+        [['Direct sale', 'sales.direct-sale.create', [], 'sales.documents.manage'], ['Grey fabric sale invoice', 'sales.grey-fabric-sale.create', [], 'sales.documents.manage']],
         collect(['order' => 'Sale orders', 'dispatch' => 'Sale dispatch', 'invoice' => 'Sale invoices', 'return' => 'Sale returns', 'credit' => 'Return credit notes'])->map(fn ($label, $kind) => [$label, 'sales.index', ['kind' => $kind], 'sales.documents.view'])->values()->all(),
         [['Availability', 'sales.availability', [], 'sales.documents.view']]
     ),
@@ -141,7 +141,7 @@ $nestedModuleMenus = [
         $leaf('Stock with vendors', 'processing.custody', [], 'processing.documents.view'),
         $group('Reports & payables', [$leaf('Reports', 'processing.reports', [], 'processing.documents.view'), $leaf('Payables', 'processing.payables', [], 'processing.documents.view')]),
     ],
-    'sales' => array_merge([$leaf('Direct sale', 'sales.direct-sale.create', [], 'sales.documents.manage'), $leaf('Warehouse sales', 'sales.warehouse-sales.index', [], 'sales.documents.view')], collect(['order' => 'Sale orders', 'dispatch' => 'Sale dispatch', 'invoice' => 'Sale invoices', 'return' => 'Sale returns', 'credit' => 'Return credit notes'])->map(fn ($label, $kind) => $leaf($label, 'sales.index', ['kind' => $kind], 'sales.documents.view'))->values()->all(), [$leaf('Availability', 'sales.availability', [], 'sales.documents.view')]),
+    'sales' => array_merge([$leaf('Direct sale', 'sales.direct-sale.create', [], 'sales.documents.manage'), $leaf('Grey fabric sale invoice', 'sales.grey-fabric-sale.create', [], 'sales.documents.manage'), $leaf('Warehouse sales', 'sales.warehouse-sales.index', [], 'sales.documents.view')], collect(['order' => 'Sale orders', 'dispatch' => 'Sale dispatch', 'invoice' => 'Sale invoices', 'return' => 'Sale returns', 'credit' => 'Return credit notes'])->map(fn ($label, $kind) => $leaf($label, 'sales.index', ['kind' => $kind], 'sales.documents.view'))->values()->all(), [$leaf('Availability', 'sales.availability', [], 'sales.documents.view')]),
     'finance' => [
         $group('Voucher', [$leaf('Company expense voucher', 'finance.vouchers.index', ['kind' => 'expense'], 'accounting.finance.view'), $leaf('Cash payable voucher', 'finance.vouchers.index', ['kind' => 'payment'], 'accounting.finance.view'), $leaf('Cash receipt voucher', 'finance.vouchers.index', ['kind' => 'receipt'], 'accounting.finance.view')]),
         $leaf('Money Transfer', 'finance.money-transfers.index', [], 'accounting.finance.view'),

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-22 - Grey fabric sale invoice
+
+- Added a Sales entry for stock-neutral grey fabric invoices. Quantity and rate
+  use the Textile Item base unit.
+- Added an inline grey fabric catalog form that selects the new item on the
+  invoice while preserving the entered lines.
+- Reused Direct Sale receipts, customer settlements and invoice corrections,
+  and added a voucher link for authorized Finance viewers.
+- Added the grey fabric invoice classification with a matching manual SQL file.
+
 ## 2026-12-18 - Inventory availability export
 
 - Added branded A4 PDF download and print options to Inventory availability.

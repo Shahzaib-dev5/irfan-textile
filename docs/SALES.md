@@ -1,5 +1,25 @@
 # Phase 11 - Wholesale Sales and Customers
 
+## Grey fabric sale invoice
+
+Open **Sales → Grey fabric sale invoice** and select an active Raw grey / kora
+fabric SKU. The form uses the SKU's base unit from Textile Items, such as M
+or PCS. Enter the quantity and PKR rate in that unit. Meter quantities can use
+the unit's configured precision, and count units require whole quantities.
+Use **Add grey fabric item** to create a missing SKU in a popup on the invoice.
+Enter the catalog details and choose **Add and select** to use it on a sale line.
+Fabric composition is optional in this popup.
+
+Confirm to post the invoice to the customer's ledger. Paid cash now and
+Partially paid also post a Finance receipt voucher and apply it to the invoice.
+The invoice screen links to that voucher for users with Finance access. For an
+On credit sale, use Finance cash receipt when payment arrives and apply it to
+the invoice. Invoice print and PDF show the sold quantities and units.
+
+This flow uses the same invoice corrections, journals and settlements as Direct
+Sale. It makes no stock or FIFO movement. The migration adds only the invoice
+classification flag. [Manual MySQL SQL](../database/sql/2026_12_22_identify_grey_fabric_sales.sql)
+
 ## Warehouse sales list and corrections
 
 Open **Sales → Warehouse sales → New warehouse sale**. Choosing a customer loads their sale

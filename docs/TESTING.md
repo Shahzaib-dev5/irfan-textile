@@ -1,5 +1,28 @@
 # Testing and validation
 
+## Grey fabric sale invoice (2026-12-22)
+
+Direct Sale and Warehouse Sale passed 12 tests with 219 assertions. Coverage
+includes mixed meter and piece invoice lines, receipt allocation and retry,
+customer ledger debit and credit, invoice PDF, edit form quantity retention,
+and rejection of suits or fractional pieces.
+
+The Edge smoke check verified searchable grey fabric items, M and PCS input
+precision, per-unit rate labels, mixed-line totals, partial payment and the
+confirmation form at desktop and mobile widths. Five Sales JavaScript tests
+and the Vite build passed.
+
+The standalone SQL ran twice against an isolated MariaDB fixture. Both existing
+invoices retained the zero classification and the migration registered once.
+Local Laravel migration preserved all 27 existing invoices and the before/after
+totals for invoices, receipts, settlements, journal lines and stock movements.
+
+The inline item popup was checked in Edge at a mobile width. Submitting it
+selected the returned PCS item in a new row and preserved the existing quantity
+and rate on the invoice. The Direct Sale suite passed 10 tests with 181
+assertions, including catalog creation, incompatible unit rejection and
+verification that the popup creates no stock movement or invoice.
+
 ## Inventory availability PDF and zero-stock filtering (2026-12-18)
 
 The four focused tests passed with 78 assertions, covering a fully returned

@@ -43,7 +43,7 @@ class DirectSaleService
         $id = $invoice->direct_receipt_document_id ?? $event?->after_json['receipt_document_id'] ?? null;
 
         return $id ? Receipt::where('party_role_id', $invoice->customer_party_role_id)
-            ->where('description', 'Cash received with direct sale invoice #'.$invoice->document_id)->find($id) : null;
+            ->where('description', $this->receiptDescription($invoice->document_id, $invoice->is_grey_fabric_sale))->find($id) : null;
     }
 
     public function correct(int $actor, int $id, int $version, string $reason, ?array $replacement = null): ?Document
@@ -89,7 +89,7 @@ class DirectSaleService
                 $this->finance->reverseDirectSaleEntry($actor, $receiptDocument, $date, $description);
             }
             $this->finance->reverseDirectSaleEntry($actor, $source, $date, $description);
-            $updated = $replacement ? $this->confirm($actor, $replacement) : null;
+            $updated = $replacement ? $this->confirm($actor, $replacement, $invoice->is_grey_fabric_sale) : null;
             $this->audit->record('documents', $id, 'direct_sale_corrected', null, [
                 'replacement_document_id' => $updated?->id,
                 'receipt_document_id' => $receipt?->document_id,
@@ -99,15 +99,15 @@ class DirectSaleService
         }, 3);
     }
 
-    public function confirm(int $actor, array $data): Document
+    public function confirm(int $actor, array $data, bool $greyFabric = false): Document
     {
-        return DB::transaction(function () use ($actor, $data) {
+        return DB::transaction(function () use ($actor, $data, $greyFabric) {
             G::company();
             G::actor($actor, 'sales.documents.confirm');
             $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR), true);
             $existing = Document::with('type')->where('idempotency_key', $data['idempotency_key'])->lockForUpdate()->first();
             if ($existing) {
-                if ($existing->type->code !== SalesService::TYPES['invoice'] || $existing->status !== 'posted' || ! hash_equals($existing->payload_hash ?? '', $hash) || ! SalesInvoice::whereKey($existing->id)->where('is_direct_sale', true)->exists()) {
+                if ($existing->type->code !== SalesService::TYPES['invoice'] || $existing->status !== 'posted' || ! hash_equals($existing->payload_hash ?? '', $hash) || ! SalesInvoice::whereKey($existing->id)->where('is_direct_sale', true)->where('is_grey_fabric_sale', $greyFabric)->exists()) {
                     G::fail('This request key already belongs to a different transaction.');
                 }
 
@@ -124,12 +124,19 @@ class DirectSaleService
             $type = DocumentType::where('code', SalesService::TYPES['invoice'])->where('is_active', true)->firstOrFail();
             $total = '0.0000';
             $prepared = [];
-            foreach ($data['lines'] as $row) {
+            foreach ($data['lines'] as $index => $row) {
                 $item = Item::with('baseUnit')->lockForUpdate()->findOrFail($row['item_id']);
-                if (! $item->is_active || $item->item_type !== 'finished' || ! $item->baseUnit?->is_active || $item->baseUnit->code !== 'SUIT') {
+                if ($greyFabric) {
+                    if (! $item->is_active || $item->item_type !== 'grey_fabric' || ! $item->baseUnit?->is_active) {
+                        G::fail('Choose an active grey fabric item with an active base unit.', "lines.$index.item_id");
+                    }
+                } elseif (! $item->is_active || $item->item_type !== 'finished' || ! $item->baseUnit?->is_active || $item->baseUnit->code !== 'SUIT') {
                     G::fail('Direct sale items must be active finished items measured in SUIT.', 'lines');
                 }
                 $quantity = D::input((string) $row['quantity']);
+                if ($greyFabric && bccomp($quantity, bcadd($quantity, '0', $item->baseUnit->decimal_places), 6) !== 0) {
+                    G::fail('Quantity exceeds the decimal precision for '.$item->baseUnit->code.'.', "lines.$index.quantity");
+                }
                 $price = D::input((string) $row['unit_price'], 8);
                 $gross = D::round(bcmul($quantity, $price, 14));
                 $discount = $this->discount($gross, $row['discount_type'] ?? null, $row['discount_value'] ?? null, 'lines');
@@ -178,7 +185,7 @@ class DirectSaleService
             ]);
             $invoice = SalesInvoice::create([
                 'document_id' => $doc->id, 'customer_party_role_id' => $customer->id,
-                'is_direct_sale' => true, 'direct_payment_mode' => $data['payment_mode'],
+                'is_direct_sale' => true, 'is_grey_fabric_sale' => $greyFabric, 'direct_payment_mode' => $data['payment_mode'],
                 'due_on' => $data['document_date'], 'payment_term_id' => $profile->payment_term_id,
                 'billing_address_snapshot' => $this->billingAddress($customer),
                 'customer_reference' => $data['customer_reference'] ?? null,
@@ -204,7 +211,7 @@ class DirectSaleService
                 $openItem = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $doc->id)->where('ledger_account_id', $receivable))->firstOrFail();
                 $receipt = $this->finance->confirmSaleReceipt($actor, [
                     'document_date' => $data['document_date'], 'idempotency_key' => (string) Str::uuid(),
-                    'description' => 'Cash received with direct sale invoice #'.$doc->id,
+                    'description' => $this->receiptDescription($doc->id, $greyFabric),
                     'reference' => $data['customer_reference'] ?? null, 'party_role_id' => $customer->id,
                     'bank_account_id' => $data['bank_account_id'], 'settlement_account_id' => $receivable,
                     'amount' => $paidAmount, 'apply_to_open_item_id' => $openItem->id,
@@ -220,6 +227,13 @@ class DirectSaleService
 
             return $doc->fresh();
         }, 3);
+    }
+
+    private function receiptDescription(int $invoiceId, bool $greyFabric): string
+    {
+        $invoice = $greyFabric ? 'grey fabric sale invoice' : 'direct sale invoice';
+
+        return 'Cash received with '.$invoice.' #'.$invoiceId;
     }
 
     private function account(string $purpose): int

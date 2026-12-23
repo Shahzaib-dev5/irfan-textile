@@ -19,14 +19,26 @@ use Illuminate\Support\Facades\Gate;
 
 class DirectSaleController extends Controller
 {
-    public function create(SalesWorkspace $workspace, array $correction = [])
+    public function create(Request $request, SalesWorkspace $workspace)
+    {
+        return $this->form($workspace, (bool) $request->route('greyFabric', false));
+    }
+
+    private function form(SalesWorkspace $workspace, bool $greyFabric, array $correction = [])
     {
         return view('module.sales::direct-sale', $correction + [
             'customers' => $workspace->customers(),
-            'items' => Item::with('baseUnit')->where('item_type', 'finished')->where('is_active', true)->whereHas('baseUnit', fn ($q) => $q->where('code', 'SUIT')->where('is_active', true))->orderBy('name')->get(),
+            'greyFabric' => $greyFabric,
+            'items' => Item::with('baseUnit')->where('item_type', $greyFabric ? 'grey_fabric' : 'finished')
+                ->where('is_active', true)->whereHas('baseUnit', fn ($q) => $q->where('is_active', true)
+                ->when(! $greyFabric, fn ($q) => $q->where('code', 'SUIT')))->orderBy('name')->get(),
             'cashAccounts' => BankAccount::with('ledgerAccount')->where('account_kind', 'cash')->where('is_active', true)->orderBy('name')->get(),
             'itemCategories' => ItemCategory::where('is_active', true)->orderBy('name')->get(),
             'suitUnit' => Unit::where('code', 'SUIT')->where('is_active', true)->first(),
+            'greyUnits' => $greyFabric ? Unit::where('is_active', true)->where(function ($query) {
+                $query->where(fn ($unit) => $unit->where('code', 'M')->where('dimension', 'length'))
+                    ->orWhere(fn ($unit) => $unit->whereIn('code', ['PCS', 'SET', 'THAAN'])->where('dimension', 'count')->where('decimal_places', 0));
+            })->orderBy('code')->get(['id', 'code', 'name']) : collect(),
         ]);
     }
 
@@ -37,7 +49,7 @@ class DirectSaleController extends Controller
         $invoice = SalesInvoice::with('lines')->where('is_direct_sale', true)->findOrFail($document->id);
         $receipt = $service->linkedReceipt($invoice);
 
-        return $this->create($workspace, ['correctionDocument' => $document, 'defaults' => [
+        return $this->form($workspace, $invoice->is_grey_fabric_sale, ['correctionDocument' => $document, 'defaults' => [
             'customer_party_role_id' => $invoice->customer_party_role_id,
             'payment_mode' => $invoice->direct_payment_mode,
             'bank_account_id' => $receipt?->bank_account_id,
@@ -45,7 +57,7 @@ class DirectSaleController extends Controller
             'customer_reference' => $invoice->customer_reference,
             'notes' => $invoice->notes,
             'lines' => $invoice->lines->map(fn ($line) => [
-                'item_id' => (string) $line->item_id, 'quantity' => (int) $line->quantity,
+                'item_id' => (string) $line->item_id, 'quantity' => $invoice->is_grey_fabric_sale ? $line->quantity : (int) $line->quantity,
                 'unit_price' => $line->unit_price, 'discount_type' => 'pkr', 'discount_value' => $line->discount_amount,
             ])->all(),
         ]]);
@@ -71,7 +83,7 @@ class DirectSaleController extends Controller
 
     public function store(DirectSaleRequest $request, DirectSaleService $service)
     {
-        $document = $service->confirm($request->user()->id, $request->validated());
+        $document = $service->confirm($request->user()->id, $request->validated(), (bool) $request->route('greyFabric', false));
 
         return redirect()->route('sales.show', $document)->with('status', 'Direct sale confirmed and invoice generated.');
     }
@@ -79,13 +91,20 @@ class DirectSaleController extends Controller
     public function quickItem(Request $request, CatalogService $catalog): JsonResponse
     {
         $this->authorize('create', Item::class);
-        $suit = Unit::where('code', 'SUIT')->where('is_active', true)->firstOrFail();
+        $greyFabric = (bool) $request->route('greyFabric', false);
+        $unitId = $greyFabric
+            ? $request->input('base_unit_id')
+            : Unit::where('code', 'SUIT')->where('is_active', true)->firstOrFail()->id;
         $input = array_replace($request->all(), [
-            'item_type' => 'finished', 'base_unit_id' => $suit->id,
-            'is_stocked' => true, 'is_active' => true, 'track_rolls' => false,
+            'item_type' => $greyFabric ? 'grey_fabric' : 'finished', 'base_unit_id' => $unitId,
+            'is_stocked' => true, 'is_active' => true, 'track_rolls' => $greyFabric ? $request->input('track_rolls', false) : false,
         ]);
-        $item = $catalog->save('items', $input)->load('baseUnit');
+        $item = $catalog->save('items', $input, allowMissingComposition: $greyFabric)->load('baseUnit');
 
-        return response()->json(['item' => ['id' => $item->id, 'sku' => $item->sku, 'name' => $item->name, 'base_unit_id' => $item->base_unit_id, 'unit' => $item->baseUnit->code]], 201);
+        return response()->json(['item' => [
+            'id' => $item->id, 'sku' => $item->sku, 'name' => $item->name,
+            'base_unit_id' => $item->base_unit_id, 'unit' => $item->baseUnit->code,
+            'decimals' => $item->baseUnit->decimal_places,
+        ]], 201);
     }
 }

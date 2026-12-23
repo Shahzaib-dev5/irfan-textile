@@ -6,6 +6,8 @@ use App\Models\BankAccount;
 use App\Models\Company;
 use App\Models\CompanySetting;
 use App\Models\Document;
+use App\Models\Item;
+use App\Models\ItemCategory;
 use App\Models\JournalLine;
 use App\Models\LedgerAccount;
 use App\Models\PartyOpenItem;
@@ -13,6 +15,7 @@ use App\Models\Receipt;
 use App\Models\SalesInvoice;
 use App\Models\SettlementAllocation;
 use App\Models\StockMovement;
+use App\Models\Unit;
 use App\Modules\Accounting\Services\FinanceAccounts;
 use App\Modules\Accounting\Services\FinanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -47,6 +50,100 @@ class DirectSaleTest extends TestCase
             'overall_discount_type' => 'percent', 'overall_discount_value' => '',
             'lines' => [['item_id' => $this->variant->item_id, 'quantity' => 2, 'unit_price' => '750', 'discount_type' => 'percent', 'discount_value' => '']],
         ];
+    }
+
+    public function test_grey_fabric_invoice_uses_catalog_units_and_posts_one_applied_receipt(): void
+    {
+        $meter = Item::factory()->grey()->create(['name' => 'Grey cotton by meter']);
+        $piece = Item::factory()->grey()->create([
+            'name' => 'Grey fabric by piece', 'base_unit_id' => Unit::where('code', 'PCS')->value('id'), 'track_rolls' => false,
+        ]);
+        $before = StockMovement::count();
+        $this->get(route('sales.grey-fabric-sale.create'))->assertOk()
+            ->assertSee('Confirm grey fabric sale')->assertSee('Search grey fabric by SKU or name')
+            ->assertViewHas('items', fn ($items) => $items->contains('id', $meter->id)
+                && $items->contains('id', $piece->id) && $items->every(fn (Item $item) => $item->item_type === 'grey_fabric'));
+
+        $data = $this->data('partial');
+        $data['lines'] = [
+            ['item_id' => $meter->id, 'quantity' => '12.5', 'unit_price' => '100'],
+            ['item_id' => $piece->id, 'quantity' => 2, 'unit_price' => '200'],
+        ];
+        for ($retry = 0; $retry < 2; $retry++) {
+            $this->post(route('sales.grey-fabric-sale.store'), $data)->assertRedirect()->assertSessionHasNoErrors();
+        }
+
+        $invoice = SalesInvoice::with('lines.unit')->sole();
+        $this->assertTrue($invoice->is_grey_fabric_sale);
+        $this->assertSame('1650.0000', $invoice->gross_amount);
+        $this->assertEquals([$meter->base_unit_id, $piece->base_unit_id], $invoice->lines->sortBy('line_no')->pluck('unit_id')->values()->all());
+        $this->assertSame('12.500000', $invoice->lines->firstWhere('item_id', $meter->id)->quantity);
+        $receipt = Receipt::where('party_role_id', $this->customer->id)->sole();
+        $this->assertEquals(500, $receipt->gross_amount);
+        $open = PartyOpenItem::whereHas('journalLine', fn ($q) => $q->where('journal_entry_id', $invoice->document_id))->sole();
+        $this->assertSame('1150.0000', app(FinanceService::class)->outstanding($open->id));
+        $this->assertDatabaseHas('settlement_allocations', ['debit_open_item_id' => $open->id, 'amount' => '500.0000']);
+        $this->assertSame($before, StockMovement::count());
+
+        $this->get(route('sales.show', $invoice->document_id))->assertOk()
+            ->assertSee('Grey Fabric Sale Invoice')->assertSee(route('finance.show', $receipt->document_id));
+        $this->get(route('sales.document', [$invoice->document_id, 'print']))->assertOk()
+            ->assertSee('Grey Fabric Sale Invoice')->assertSee('>M</td>', false)->assertSee('>PCS</td>', false);
+        $this->get(route('sales.document', [$invoice->document_id, 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get(route('sales.direct-sale.edit', $invoice->document_id))->assertOk()
+            ->assertViewHas('defaults', fn ($defaults) => $defaults['lines'][0]['quantity'] === '12.500000');
+        $this->get(route('finance.report', [
+            'report' => 'ledger', 'format' => 'print', 'party' => $this->customer->party_id, 'from' => $this->date, 'to' => $this->date,
+        ]))->assertOk()->assertSee('Invoiced 12.5 M')->assertSee('Invoiced 2 PCS')
+            ->assertSee('Cash received with grey fabric sale invoice #'.$invoice->document_id)->assertSee('1,150.00');
+    }
+
+    public function test_grey_fabric_route_rejects_suits_and_fractional_piece_quantities(): void
+    {
+        $data = $this->data('credit');
+        $this->post(route('sales.grey-fabric-sale.store'), $data)->assertSessionHasErrors('lines.0.item_id');
+        $piece = Item::factory()->grey()->create([
+            'base_unit_id' => Unit::where('code', 'PCS')->value('id'), 'track_rolls' => false,
+        ]);
+        $data['lines'][0]['item_id'] = $piece->id;
+        $data['lines'][0]['quantity'] = '1.5';
+        $this->post(route('sales.grey-fabric-sale.store'), $data)->assertSessionHasErrors('lines.0.quantity');
+        $this->assertDatabaseCount('sales_invoices', 0);
+    }
+
+    public function test_grey_fabric_popup_creates_the_catalog_item_without_stock_or_an_invoice(): void
+    {
+        $this->get(route('sales.grey-fabric-sale.create'))->assertOk()
+            ->assertSee('grey-fabric-dialog-title', false)->assertSee('Fabric composition (optional)')
+            ->assertDontSee('required x-model="quick.fabric.composition"', false)
+            ->assertSee('Add and select');
+
+        $pieceId = Unit::where('code', 'PCS')->value('id');
+        $data = [
+            'sku' => 'GREY-POPUP-PCS',
+            'name' => 'Grey fabric popup item',
+            'category_id' => ItemCategory::where('code', 'grey-fabric')->firstOrFail()->id,
+            'base_unit_id' => $pieceId,
+            'fabric' => ['composition' => '100% cotton', 'gsm' => '125'],
+        ];
+        $before = StockMovement::count();
+        $response = $this->postJson(route('sales.grey-fabric-sale.items.store'), $data)->assertCreated()
+            ->assertJsonPath('item.unit', 'PCS')->assertJsonPath('item.decimals', 0);
+        $item = Item::findOrFail($response->json('item.id'));
+        $this->assertSame('grey_fabric', $item->item_type);
+        $this->assertSame('100% cotton', $item->fabricSpecification->composition);
+        $blank = $this->postJson(route('sales.grey-fabric-sale.items.store'), array_replace($data, [
+            'sku' => 'GREY-POPUP-M',
+            'base_unit_id' => Unit::where('code', 'M')->value('id'),
+            'fabric' => ['composition' => ''],
+        ]))->assertCreated()->assertJsonPath('item.unit', 'M');
+        $this->assertNull(Item::findOrFail($blank->json('item.id'))->fabricSpecification->composition);
+        $this->assertSame($before, StockMovement::count());
+        $this->assertDatabaseCount('sales_invoices', 0);
+
+        $this->postJson(route('sales.grey-fabric-sale.items.store'), array_replace($data, [
+            'sku' => 'GREY-POPUP-INVALID', 'base_unit_id' => Unit::where('code', 'SUIT')->value('id'),
+        ]))->assertUnprocessable()->assertJsonValidationErrors('base_unit_id');
     }
 
     public function test_edit_and_delete_correct_the_linked_cash_and_receivable(): void

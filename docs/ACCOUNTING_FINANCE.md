@@ -95,6 +95,9 @@ receipts and settlements. They require no migration.
 
 ## Direct-sale cash, partial payment and credit
 
+Sales → Grey fabric sale invoice uses the same receipt, settlement and customer
+ledger posting flow described here.
+
 The Sales Direct Sale screen is stock-neutral. It always posts an invoice debit
 to customer receivables and a credit to sales revenue, producing the normal
 immutable customer open item. For **Paid cash now**, the same atomic operation

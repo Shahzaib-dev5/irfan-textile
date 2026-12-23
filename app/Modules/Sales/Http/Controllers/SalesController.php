@@ -8,6 +8,7 @@ use App\Models\PartyRole;
 use App\Modules\Core\Services\TransactionListSummary;
 use App\Modules\Sales\Http\Requests\SalesActionRequest;
 use App\Modules\Sales\Http\Requests\SalesDocumentRequest;
+use App\Modules\Sales\Services\DirectSaleService;
 use App\Modules\Sales\Services\SalesService;
 use App\Modules\Sales\Services\SalesWorkspace;
 use Illuminate\Http\Request;
@@ -75,11 +76,16 @@ class SalesController extends Controller
         return redirect()->route('sales.show', $d)->with('status', $d->status === 'posted' ? 'Sales entry confirmed.' : 'Saved for later. Review the preview, then confirm.');
     }
 
-    public function show(Document $document)
+    public function show(Document $document, DirectSaleService $directSales)
     {
         Gate::authorize('sales.view', $document);
 
-        return view('module.sales::show', $this->workspace->detail($document));
+        $detail = $this->workspace->detail($document);
+        if ($detail['kind'] === 'invoice' && $detail['header']->is_grey_fabric_sale && request()->user()->hasPermissionTo('accounting.finance.view')) {
+            $detail['receipt'] = $directSales->linkedReceipt($detail['header']);
+        }
+
+        return view('module.sales::show', $detail);
     }
 
     public function action(SalesActionRequest $r, Document $document, string $action)

@@ -1,3 +1,10 @@
+## Grey fabric sale invoice (2026-12-22)
+
+Sales offers a dedicated grey fabric invoice form using each SKU's base unit.
+It reuses Direct Sale posting, receipt vouchers, customer ledger and reversals.
+The additive invoice classification migration has a standalone MySQL SQL file.
+[Sales guide](SALES.md#grey-fabric-sale-invoice)
+
 ## Inventory availability PDF (2026-12-18)
 
 Inventory availability exports all matching nonzero stock positions to a
